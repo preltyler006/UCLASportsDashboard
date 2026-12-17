@@ -1,0 +1,141 @@
+"""
+Scrape UCLA varsity football, men's basketball and women's basketball
+schedules, results and opponent records from ESPN's public JSON API.
+
+Seasons follow the academic year: "2026-27" = football fall 2026 +
+basketball winter/spring 2027.
+
+Usage:
+    python scrape_ucla.py                 # last 4 academic years
+    python scrape_ucla.py 2024 2025 2026  # academic years starting in these years
+
+Writes ucla_games.csv next to this script. Standard library only.
+Run it from a home network (laptop or Raspberry Pi); some cloud hosts are blocked.
+"""
+import csv
+import json
+import sys
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from pathlib import Path
+
+UCLA_ID = "26"
+SPORTS = {
+    "football": ("football", "college-football"),
+    "mbb": ("basketball", "mens-college-basketball"),
+    "wbb": ("basketball", "womens-college-basketball"),
+}
+SITE = "https://site.api.espn.com/apis/site/v2/sports/{s}/{l}/teams/{t}/schedule?season={y}&seasontype={st}"
+CORE = "https://sports.core.api.espn.com/v2/sports/{s}/leagues/{l}/seasons/{y}/types/{st}/teams/{t}/record"
+
+
+def get_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "ucla-sports-mvp/0.1"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+_rec_cache = {}
+
+
+def opponent_record(sport, league, espn_season, team_id):
+    """Final overall record (postseason type includes it); falls back to regular season."""
+    key = (sport, league, espn_season, team_id)
+    if key in _rec_cache:
+        return _rec_cache[key]
+    rec = None
+    for st in (3, 2):
+        try:
+            j = get_json(CORE.format(s=sport, l=league, y=espn_season, st=st, t=team_id))
+            for item in j.get("items", []):
+                if item.get("name") == "overall" or item.get("type") == "total":
+                    rec = item.get("summary")
+                    break
+            if rec:
+                break
+        except Exception:
+            continue
+    _rec_cache[key] = rec
+    return rec
+
+
+def score(c):
+    s = c.get("score")
+    if isinstance(s, dict):
+        return s.get("displayValue") or s.get("value")
+    return s
+
+
+def games_for(key, acad_start):
+    sport, league = SPORTS[key]
+    espn_season = acad_start if key == "football" else acad_start + 1
+    season_label = f"{acad_start}-{str(acad_start + 1)[2:]}"
+    rows = []
+    for st in (2, 3):
+        try:
+            j = get_json(SITE.format(s=sport, l=league, t=UCLA_ID, y=espn_season, st=st))
+        except Exception as e:
+            print(f"warn: {key} {season_label} type {st}: {e}", file=sys.stderr)
+            continue
+        for ev in j.get("events", []):
+            comp = ev["competitions"][0]
+            us = next((c for c in comp["competitors"] if c["id"] == UCLA_ID), None)
+            op = next((c for c in comp["competitors"] if c["id"] != UCLA_ID), None)
+            if not us or not op:
+                continue
+            done = comp.get("status", {}).get("type", {}).get("completed", False)
+            site = "Neutral" if comp.get("neutralSite") else ("Home" if us["homeAway"] == "home" else "Away")
+            result = None
+            if done:
+                result = "W" if us.get("winner") else ("L" if op.get("winner") else "T")
+            rows.append({
+                "sport": key,
+                "season": season_label,
+                "date": ev["date"],
+                "type": "Postseason" if st == 3 else "Regular",
+                "opponent": op["team"]["displayName"],
+                "opponent_id": op["id"],
+                "site": site,
+                "ucla_score": score(us) if done else "",
+                "opp_score": score(op) if done else "",
+                "result": result or "",
+                "_espn_season": espn_season,
+            })
+    return rows
+
+
+def main():
+    years = [int(a) for a in sys.argv[1:]] or list(range(date.today().year - 3, date.today().year + 1))
+    jobs = [(k, y) for k in SPORTS for y in years]
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        rows = [r for chunk in ex.map(lambda a: games_for(*a), jobs) for r in chunk]
+
+    # de-duplicate (regular and postseason feeds can overlap) and sort
+    seen, clean = set(), []
+    for r in sorted(rows, key=lambda r: r["date"]):
+        k = (r["sport"], r["date"], r["opponent_id"])
+        if k not in seen:
+            seen.add(k)
+            clean.append(r)
+
+    def add_record(r):
+        sport, league = SPORTS[r["sport"]]
+        r["opp_record"] = opponent_record(sport, league, r.pop("_espn_season"), r["opponent_id"]) or ""
+        return r
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        clean = list(ex.map(add_record, clean))
+
+    out = Path(__file__).with_name("ucla_games.csv")
+    fields = ["sport", "season", "date", "type", "opponent", "opponent_id", "site",
+              "ucla_score", "opp_score", "result", "opp_record"]
+    with out.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows(clean)
+    print(f"wrote {len(clean)} games to {out}")
+
+
+if __name__ == "__main__":
+    main()
