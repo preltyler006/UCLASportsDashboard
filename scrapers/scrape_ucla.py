@@ -9,7 +9,7 @@ Usage:
     python scrape_ucla.py                 # last 4 academic years
     python scrape_ucla.py 2024 2025 2026  # academic years starting in these years
 
-Writes ucla_games.csv next to this script. Standard library only.
+Writes data/ucla_games.csv. Standard library only.
 Run it from a home network (laptop or Raspberry Pi); some cloud hosts are blocked.
 """
 import csv
@@ -127,7 +127,7 @@ def main():
     with ThreadPoolExecutor(max_workers=8) as ex:
         clean = list(ex.map(add_record, clean))
 
-    out = Path(__file__).with_name("ucla_games.csv")
+    out = Path(__file__).resolve().parent.parent / "data" / "ucla_games.csv"
     fields = ["sport", "season", "date", "type", "opponent", "opponent_id", "site",
               "ucla_score", "opp_score", "result", "opp_record"]
     with out.open("w", newline="") as f:

@@ -1,0 +1,123 @@
+"""
+Build the team logo reference table.
+
+Writes:
+    data/teams.csv         one row per team: team_id, name, abbreviation, logo_file
+    assets/logos/<id>.png  one small logo per team, named by ESPN team id
+
+The dashboard looks a logo up by opponent_id, so data/teams.csv is the pointer table
+and each logo is stored exactly once, even though the same school shows up in
+football, men's basketball and women's basketball (ESPN uses one id per school).
+
+Coverage:
+    - every Division I team ESPN lists for FBS and FCS football and for men's and
+      women's basketball
+    - every opponent_id found in data/ucla_games.csv, so non-D1 opponents get a logo too
+
+Usage:
+    python scrapers/scrape_logos.py            # skips logos already downloaded
+    python scrapers/scrape_logos.py --refresh  # re-download everything
+
+Standard library only. Run it from a home network, like scrape_ucla.py.
+"""
+import csv
+import json
+import sys
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent  # repo root; this file lives in scrapers/
+LOGO_DIR = ROOT / "assets" / "logos"
+TEAMS_CSV = ROOT / "data" / "teams.csv"
+GAMES_CSV = ROOT / "data" / "ucla_games.csv"
+
+# (sport, league, ESPN group id). Group 50 is all of Division I basketball,
+# 80 is FBS football, 81 is FCS football.
+TEAM_LISTS = [
+    ("basketball", "mens-college-basketball", 50),
+    ("basketball", "womens-college-basketball", 50),
+    ("football", "college-football", 80),
+    ("football", "college-football", 81),
+]
+TEAMS_URL = "https://site.api.espn.com/apis/site/v2/sports/{s}/{l}/teams?groups={g}&limit=1000"
+# ESPN's image combiner resizes on the fly, which keeps each logo to a few KB.
+LOGO_SMALL = "https://a.espncdn.com/combiner/i?img=/i/teamlogos/ncaa/500/{id}.png&w=96&h=96"
+LOGO_FULL = "https://a.espncdn.com/i/teamlogos/ncaa/500/{id}.png"
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "ucla-sports-mvp/0.1"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.read()
+
+
+def parse_teams(payload):
+    """Pull (id, name, abbreviation) out of an ESPN teams response."""
+    out = []
+    for sport in payload.get("sports", []):
+        for league in sport.get("leagues", []):
+            for item in league.get("teams", []):
+                t = item.get("team", item)
+                if t.get("id"):
+                    out.append((str(t["id"]), t.get("displayName") or t.get("name", ""),
+                                t.get("abbreviation", "")))
+    return out
+
+
+def collect_teams():
+    teams = {}
+    for s, l, g in TEAM_LISTS:
+        try:
+            found = parse_teams(json.loads(fetch(TEAMS_URL.format(s=s, l=l, g=g))))
+        except Exception as e:
+            print(f"warn: team list {l} group {g}: {e}", file=sys.stderr)
+            continue
+        for tid, name, abbr in found:
+            teams.setdefault(tid, (name, abbr))
+    # opponents UCLA has actually played, including any non-D1 schools
+    if GAMES_CSV.exists():
+        with GAMES_CSV.open(newline="") as f:
+            for row in csv.DictReader(f):
+                teams.setdefault(row["opponent_id"], (row["opponent"], ""))
+    return teams
+
+
+def download_logo(tid, refresh):
+    dest = LOGO_DIR / f"{tid}.png"
+    if dest.exists() and dest.stat().st_size > 0 and not refresh:
+        return tid, True
+    for url in (LOGO_SMALL.format(id=tid), LOGO_FULL.format(id=tid)):
+        try:
+            data = fetch(url)
+            if data[:4] == b"\x89PNG":
+                dest.write_bytes(data)
+                return tid, True
+        except Exception:
+            continue
+    return tid, False
+
+
+def main():
+    refresh = "--refresh" in sys.argv
+    LOGO_DIR.mkdir(parents=True, exist_ok=True)
+    teams = collect_teams()
+    if not teams:
+        sys.exit("no teams found; check your network connection")
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        ok = dict(ex.map(lambda t: download_logo(t, refresh), teams))
+    rows = [{"team_id": tid, "name": name, "abbreviation": abbr,
+             "logo_file": f"{tid}.png" if ok[tid] else ""}
+            for tid, (name, abbr) in sorted(teams.items(), key=lambda kv: kv[1][0])]
+    with TEAMS_CSV.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["team_id", "name", "abbreviation", "logo_file"])
+        w.writeheader()
+        w.writerows(rows)
+    missing = [r["name"] for r in rows if not r["logo_file"]]
+    print(f"wrote {len(rows)} teams to {TEAMS_CSV}, {len(rows) - len(missing)} logos in {LOGO_DIR}")
+    if missing:
+        print(f"no logo for {len(missing)} teams, e.g. {', '.join(missing[:5])}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
