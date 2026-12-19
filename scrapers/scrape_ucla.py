@@ -120,6 +120,14 @@ def score(c):
     return s
 
 
+def conference_tournament(comp):
+    """True for a conference tournament game, which ESPN files under the regular season. ESPN tags
+    in-season invitationals (Maui, Players Era and the like) as tournaments too, but only conference
+    tournaments carry "Tournament" in their headline, e.g. "Big Ten Tournament - Quarterfinal"."""
+    headline = " ".join(n.get("headline", "") for n in comp.get("notes", []))
+    return comp.get("type", {}).get("type") == "tournament" and "Tournament" in headline
+
+
 def games_for(key, acad_start):
     sport, league = SPORTS[key]
     espn_season = acad_start if key == "football" else acad_start + 1
@@ -147,7 +155,7 @@ def games_for(key, acad_start):
                 "season": season_label,
                 "event_id": ev["id"],  # ESPN game id, used to link to the game page
                 "date": ev["date"],
-                "type": "Postseason" if st == 3 else "Regular",
+                "type": "Postseason" if st == 3 or conference_tournament(comp) else "Regular",
                 "opponent": op["team"]["displayName"],
                 "opponent_id": op["id"],
                 "site": site,
