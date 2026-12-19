@@ -366,6 +366,10 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 .box .st-head {{ display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; letter-spacing: .08em; padding-bottom: 6px; }}
 .box .st-head .u {{ color: var(--blue); }}
 .box .st-head .o {{ color: #9A9A9A; }}
+.box .pre {{ grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--muted); }}
+.box .pre .k {{ font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }}
+.box .pre b {{ font-family: var(--display) !important; font-size: 15px; font-weight: 700; color: var(--navy); }}
+.box .pre .hit {{ color: var(--blue); }}
 /* shooting / third-down rings: a conic gradient filled to --p percent, hollowed out in the middle */
 .box .rings {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; padding: 10px 0 14px; border-top: 1px solid var(--line); }}
 .box .rp {{ text-align: center; }}
@@ -460,13 +464,16 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 .next .k {{ font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--blue); }}
 .next .opp {{ font-family: var(--display) !important; font-size: 30px; font-weight: 700; line-height: 1.1; }}
 .next .when {{ font-size: 14px; color: var(--muted); margin-top: 2px; }}
-/* ESPN win probability: a thin meter and the percentage */
-.wp {{ margin-top: 10px; }}
+/* pregame win probabilities, ESPN's and our Elo model's: a thin meter and the percentage each */
+.wps {{ display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 10px; }}
+.wp {{ margin-top: 0; }}
 .wp .lbl {{ font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }}
 .wp .row {{ display: flex; align-items: center; gap: 10px; margin-top: 3px; }}
 .wp .meter {{ width: 120px; height: 6px; border-radius: 3px; background: var(--mist); overflow: hidden; flex: none; }}
 .wp .meter > div {{ height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--blue), var(--sky)); }}
 .wp b {{ font-family: var(--display) !important; font-size: 18px; font-weight: 700; color: var(--blue); letter-spacing: .01em; }}
+.wp.ours .meter > div {{ background: linear-gradient(90deg, var(--gold), #FFE580); }}
+.wp.ours b {{ color: var(--navy); }}
 .next .rec, .next .count {{ padding: 14px 16px; display: flex; flex-direction: column; justify-content: center; border-left: 1px solid var(--line); }}
 .next .k2 {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }}
 .next .rec .v {{ font-size: 16px; font-weight: 700; }}
@@ -487,6 +494,16 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 }}
 a.news, a.news:hover {{ color: var(--navy) !important; text-decoration: none !important; }}
 a.news:focus-visible {{ outline: 2px dotted var(--blue); outline-offset: -2px; }}
+/* forecast check: how ESPN and our Elo model did on this season's games */
+.fc {{ width: 100%; border-collapse: collapse; border: 0 !important; font-variant-numeric: tabular-nums; }}
+.fc tr, .fc th, .fc td {{ border: 0 !important; background: transparent !important; }}
+.fc th {{ font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); text-align: right; padding: 10px 12px 4px; }}
+.fc th:first-child, .fc td:first-child {{ text-align: left; }}
+.fc td {{ padding: 8px 12px; border-top: 1px solid var(--line) !important; text-align: right; color: var(--navy); font-size: 14px; }}
+.fc td:first-child {{ font-weight: 700; font-size: 13px; }}
+.fc td b {{ font-family: var(--display) !important; font-size: 17px; font-weight: 700; }}
+.fc td.best b {{ color: var(--blue); }}
+.fc-note {{ padding: 8px 12px 10px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.4; color: var(--muted); }}
 .up {{
   display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px;
   padding: 9px 12px 9px 10px; border-left: 4px solid var(--blue); transition: background-color .2s ease;
@@ -780,11 +797,12 @@ def _mirror_bar(label, uv, ov):
             f'<div class="t o">{fill(no)}</div><b>{escape(ov)}</b></div></div>')
 
 
-def box_score(box, opp_abbr, halves=False, href="", field=None):
+def box_score(box, opp_abbr, halves=False, href="", field=None, pregame=None):
     """Expanded panel for a played game: line score and leaders on the left, team stats on the right.
     box is one entry of data/boxscores.json. halves labels basketball periods H1/H2 instead of 1-4.
     field, for football, is (home team logo HTML, caption, conference logo HTML or ''): a small field
-    drawn above the line score, with an empty home logo for a neutral site."""
+    drawn above the line score, with an empty home logo for a neutral site.
+    pregame is (UCLA won, [(forecast name, percent or '')]): each forecast's pregame chance, shown on top."""
     line = box.get("line", {})
     u, o = line.get("ucla", []), line.get("opp", [])
     base = 2 if halves else 4
@@ -825,25 +843,50 @@ def box_score(box, opp_abbr, halves=False, href="", field=None):
         right += "".join(_mirror_bar(label, uv, ov) for label, uv, ov in bars)
     link = (f'<a class="more" href="{escape(href)}" target="_blank" rel="noopener">Full box score on ESPN \u2197</a>'
             if href else "")
-    return f'<div class="box"><div>{left}</div><div>{right}</div>{link}</div>'
+    pre = ""
+    if pregame and any(v not in ("", None) for _, v in pregame[1]):
+        won, items = pregame
+        # a forecast "called it" when it gave the eventual winner better than even odds
+        pre = '<div class="pre"><span class="k">Pregame win chance</span>' + "".join(
+            f'<span>{escape(name)} <b{' class="hit" title="Favored the winner"' if (float(v) > 50) == won else ""}>'
+            f'{float(v):.1f}%</b></span>'
+            for name, v in items if v not in ("", None)) + "</div>"
+    return f'<div class="box">{pre}<div>{left}</div><div>{right}</div>{link}</div>'
 
 
 SITES = {"Home": ("home", "Home"), "Away": ("away", "Away")}
 SITE_SHORT = {"Home": "vs", "Away": "at"}
 
 
-def win_meter(prob):
-    """ESPN's pregame win probability for UCLA (0-100) as a small meter, or '' if there is none."""
+def win_meter(prob, label="ESPN win probability", tip="ESPN matchup predictor (FPI / BPI)", cls=""):
+    """A pregame win probability for UCLA (0-100) as a small meter, or '' if there is none."""
     if prob in ("", None):
         return ""
     p = float(prob)
-    return (f'<div class="wp" title="ESPN matchup predictor (FPI / BPI)"><div class="lbl">ESPN win probability</div>'
+    return (f'<div class="wp {cls}" title="{escape(tip)}"><div class="lbl">{escape(label)}</div>'
             f'<div class="row"><div class="meter"><div style="width:{p:.1f}%"></div></div><b>{p:.1f}%</b></div></div>')
 
 
-def next_game(when, site, opponent, opp_record, countdown, logo="", href="", win_prob=""):
+def forecast_check(rows, games):
+    """Side-column card scoring the forecasts on this season's played games.
+    rows: (name, correct picks, Brier score) tuples. games: how many games both forecasts covered."""
+    best = min(b for _, _, b in rows)
+    body = "".join(f'<tr><td>{escape(name)}</td><td><b>{right}</b>/{games}</td>'
+                   f'<td class="{"best" if brier == best else ""}"><b>{brier:.3f}</b></td></tr>'
+                   for name, right, brier in rows)
+    return (f'<div class="up-head"><div class="section-label" style="margin:0">Forecast check</div>'
+            f'<div class="n">{games} game{"s" if games != 1 else ""}</div></div>'
+            f'<div class="up-list"><table class="fc"><tr><th>Model</th><th>Called</th><th>Brier</th></tr>{body}</table>'
+            f'<div class="fc-note">Called: picked the winner. Brier: mean squared error of the win chance, '
+            f'lower is better.</div></div>')
+
+
+def next_game(when, site, opponent, opp_record, countdown, logo="", href="", win_prob="", our_prob=""):
     """Featured card for the next unplayed game. when is a preformatted date and time,
-    countdown a short phrase such as 'In 3 days'. win_prob is ESPN's percentage for UCLA, if known."""
+    countdown a short phrase such as 'In 3 days'. win_prob is ESPN's percentage for UCLA and
+    our_prob our Elo model's, each shown when known."""
+    meters = win_meter(win_prob, "ESPN") + win_meter(our_prob, "Our Elo model", "Elo rating model (see FORECAST.md)", "ours")
+    meters = f'<div class="wps">{meters}</div>' if meters else ""
     cls, label = SITES.get(site, ("neutral", "Neutral"))
     rec = escape(opp_record) if opp_record else "—"
     color = record_color(opp_record)
@@ -851,7 +894,7 @@ def next_game(when, site, opponent, opp_record, countdown, logo="", href="", win
     return _box("next", f'<div class="side {cls}">{label}</div>'
                 f'<div class="body">{logo}<div><div class="k">Next game</div>'
                 f'<div class="opp">{SITE_SHORT.get(site, "vs")} {escape(opponent)}</div>'
-                f'<div class="when">{escape(when)}</div>{win_meter(win_prob)}</div></div>'
+                f'<div class="when">{escape(when)}</div>{meters}</div></div>'
                 f'<div class="rec"{rec_style}><div class="k2">Opp. record</div><div class="v">{rec}</div></div>'
                 f'<div class="count"><div class="k2">Game day</div><div class="v">{escape(countdown)}</div></div>',
                 href, opponent)

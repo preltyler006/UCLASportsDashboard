@@ -9,6 +9,7 @@ from urllib.parse import quote
 import pandas as pd
 import streamlit as st
 
+import forecast
 import theme
 
 SPORT_NAMES = {"football": "Football", "mbb": "Men's Basketball", "wbb": "Women's Basketball"}
@@ -29,8 +30,17 @@ TZ = "America/Los_Angeles"
 st.set_page_config(page_title="UCLA Bruins Dashboard", page_icon="🐻", layout="wide")
 st.markdown(theme.CSS, unsafe_allow_html=True)
 
+
+
+@st.cache_data
+def with_forecast(games):
+    """Our Elo forecast for every game (see forecast.py). Cached, so the grid search reruns only when the data changes."""
+    return forecast.fit(games)
+
+
 df = pd.read_csv(DATA / "ucla_games.csv", dtype=str).fillna("")
 df["date"] = pd.to_datetime(df["date"], utc=True).dt.tz_convert(TZ)
+df, FORECAST_PARAMS = with_forecast(df)
 teams = pd.read_csv(DATA / "teams.csv", dtype=str).fillna("")
 ABBR = dict(zip(teams["team_id"], teams["abbreviation"]))
 
@@ -138,7 +148,9 @@ def box_html(r):
         conf = theme.team_logo(f'conf_{box["home_group"]}', "Conference") if box.get("home_group") in CONF_LOGOS else ""
         field = {"Home": (theme.team_logo(UCLA_ID, "UCLA"), "UCLA home field", conf),
                  "Away": (logo(r), f"{short_name(r)} home field", conf)}.get(r["site"], ("", "Neutral site", ""))
-    return theme.box_score(box, short_name(r), halves=r["sport"] == "mbb", href=espn_url(r), field=field)
+    pregame = ({"W": True, "L": False}.get(r["result"]), [("ESPN", r["win_prob"]), ("Our Elo", r["our_prob"])])
+    return theme.box_score(box, short_name(r), halves=r["sport"] == "mbb", href=espn_url(r), field=field,
+                           pregame=pregame)
 
 
 def results_html(played, label_all):
@@ -227,12 +239,18 @@ for tab, (key, name) in zip(tabs, SPORT_NAMES.items()):
             days = (n["date"].normalize() - pd.Timestamp.now(tz="America/Los_Angeles").normalize()).days
             countdown = "Today" if days <= 0 else "Tomorrow" if days == 1 else f"In {days} days"
             main.append(theme.next_game(when, n["site"], n["opponent"], n["opp_record"], countdown, logo=logo(n),
-                                        href=espn_url(n), win_prob=n.get("win_prob", "")))
+                                        href=espn_url(n), win_prob=n["win_prob"], our_prob=n["our_prob"]))
             later = [theme.upcoming_row(r["date"].strftime("%a"), r["date"].strftime("%b %-d"),
                                         r["site"], r["opponent"], logo=logo(r), href=espn_url(r),
                                         win_prob=r.get("win_prob", ""))
                      for _, r in upcoming.iloc[1:].iterrows()]
             side = theme.upcoming_list(later) if later else ""
+        # How each forecast did on this season's games (the first season only warms the Elo rating up).
+        check = forecast.scores(g)
+        if check["ours"]["games"]:
+            side += theme.forecast_check([("ESPN", check["espn"]["right"], check["espn"]["brier"]),
+                                          ("Our Elo", check["ours"]["right"], check["ours"]["brier"])],
+                                         check["ours"]["games"])
         # Headlines are today's news, so they only go with the current season.
         if season == seasons[0]:
             items = [(pd.Timestamp(r["published"]).tz_convert(TZ).strftime("%b %-d"), r["title"], r["link"])
@@ -243,6 +261,7 @@ for tab, (key, name) in zip(tabs, SPORT_NAMES.items()):
 
 st.markdown('<div class="source">Data: ESPN public API. Opponent records are each team\'s overall record '
             'for that season (to date, for a season in progress). Win chances are ESPN\'s pregame matchup '
-            'predictor (FPI for football, BPI for basketball) as of the last update.<br>'
+            'predictor (FPI for football, BPI for basketball) as of the last update, beside our own Elo model '
+            '(UCLA rated game by game, opponents rated from their records; method in FORECAST.md).<br>'
             'Unofficial fan project. Not affiliated with, endorsed by, or sponsored by UCLA or UCLA Athletics.</div>',
             unsafe_allow_html=True)

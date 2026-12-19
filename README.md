@@ -22,6 +22,7 @@ Run the scrapers from a home network (laptop or Raspberry Pi); some cloud hosts 
 ```
 app.py              Streamlit page: season nav, season panels, game lists
 theme.py            all CSS, fonts, icons and HTML helpers for the page
+forecast.py         our own Elo win forecast (method and results in FORECAST.md)
 scrapers/
   scrape_ucla.py    UCLA schedules, scores and opponent records from ESPN
   scrape_logos.py   team reference table and opponent logos from ESPN
@@ -40,10 +41,11 @@ assets/
 
 ## How it works
 
-- `scrapers/scrape_ucla.py` pulls UCLA's schedule (regular + postseason) from ESPN's public JSON API, then each opponent's overall record for that season and, for games not yet played, ESPN's pregame win probability for UCLA (its FPI and BPI matchup predictor). Standard library only.
+- `scrapers/scrape_ucla.py` pulls UCLA's schedule (regular + postseason) from ESPN's public JSON API, then each opponent's overall record for that season and ESPN's pregame win probability for UCLA in every game (its FPI and BPI matchup predictor, which ESPN keeps serving after the game). Standard library only.
 - `scrapers/scrape_news.py` reads the per-sport RSS feeds on uclabruins.com and keeps the latest eight articles per sport. It stores only the headline, date and link, and the page links out to the full story.
 - `scrapers/scrape_logos.py` builds `data/teams.csv`, a reference table of every Division I team (football and basketball) plus every opponent in `data/ucla_games.csv`. Each logo is stored once as `assets/logos/<team_id>.png`, and game rows find it by `opponent_id`.
 - `app.py` renders the page with HTML and CSS from `theme.py`, in UCLA's brand colors with self-hosted fonts. Each sport tab opens with a season panel (record, streak, points per game, points allowed, average margin, home, away and neutral records, and a bar chart of the margin in every game), then the next game with its win probability, then results newest first. Clicking a result opens its box score in place (score by period, team leaders and team stats), with a link to the full box score on ESPN. A side column lists later games and, for the current season, the latest headlines. The top strip shows each sport's latest result and next game, and the calendar icon downloads every upcoming game as an `.ics` file. The opponent record cell is tinted from red (0.000) through yellow (.500) to green (1.000) by winning percentage; set `STRONGER_IS_GREEN = False` in `theme.py` to flip it.
+- `forecast.py` is our own win forecast, set beside ESPN's. UCLA gets an Elo rating per sport, updated after every game, and each opponent is rated from its season record with its UCLA games removed. Four parameters are fit by maximum likelihood over a grid. The next-game card shows both numbers, each box score shows both pregame chances, and a "Forecast check" card scores both on the season's games. [FORECAST.md](FORECAST.md) derives the model step by step and reports how it compares with ESPN.
 
 Unofficial fan project. Not affiliated with, endorsed by, or sponsored by UCLA or UCLA Athletics. Data comes from ESPN's public API.
 

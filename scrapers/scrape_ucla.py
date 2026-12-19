@@ -28,7 +28,8 @@ SPORTS = {
 }
 SITE = "https://site.api.espn.com/apis/site/v2/sports/{s}/{l}/teams/{t}/schedule?season={y}&seasontype={st}"
 CORE = "https://sports.core.api.espn.com/v2/sports/{s}/leagues/{l}/seasons/{y}/types/{st}/teams/{t}/record"
-# ESPN's matchup predictor (FPI for football, BPI for basketball), published for upcoming games
+# ESPN's matchup predictor (FPI for football, BPI for basketball). It keeps the pregame number
+# after the game is played, so the dashboard can score ESPN's forecasts beside its own.
 PREDICTOR = "https://sports.core.api.espn.com/v2/sports/{s}/leagues/{l}/events/{e}/competitions/{e}/predictor"
 
 
@@ -139,7 +140,7 @@ def main():
     def add_record(r):
         sport, league = SPORTS[r["sport"]]
         r["opp_record"] = opponent_record(sport, league, r.pop("_espn_season"), r["opponent_id"]) or ""
-        p = None if r["result"] else win_probability(sport, league, r["event_id"])
+        p = win_probability(sport, league, r["event_id"])
         r["win_prob"] = "" if p is None else p
         return r
 

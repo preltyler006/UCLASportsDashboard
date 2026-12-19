@@ -1,0 +1,133 @@
+# Our win forecast
+
+The dashboard shows two pregame win chances for UCLA. One is ESPN's matchup predictor (FPI for football, BPI for basketball). The other comes from a small Elo model in `forecast.py`, fit on `data/ucla_games.csv` alone. This page derives that model step by step and reports how both forecasts have done.
+
+## The constraint that shapes the model
+
+The CSV holds only UCLA's games. Ordinary Elo rates every team from its own results, but here an opponent appears only when it plays UCLA, usually once or twice a season. That is far too little to rate it from scratch. What the CSV does have for every opponent is its overall record that season (`opp_record`). So UCLA gets a proper Elo rating, updated game by game, and each opponent's rating is read off its record.
+
+## Step 1: the opponent's record without UCLA
+
+Write the opponent's record as $w$ wins, $l$ losses and $t$ ties. That record includes its games against UCLA, and for a game already played it includes the very result we are trying to predict. Leaving it in would leak the answer into the forecast (a team UCLA beat would look one loss weaker, which pushes UCLA's predicted chance up in exactly the games UCLA won). So every played UCLA meeting that season is removed first. A UCLA win is an opponent loss and the reverse:
+
+$$
+w' = w - \#\{\text{UCLA losses to it}\}, \qquad
+l' = l - \#\{\text{UCLA wins over it}\}, \qquad
+t' = t - \#\{\text{ties}\}
+$$
+
+with $n' = w' + l' + t'$ games left.
+
+## Step 2: shrink the win share toward .500
+
+A 3-0 record in November does not mean a team wins every game. Adding $m$ pseudo games at .500 (half wins, half losses) pulls small samples toward average while leaving long records nearly untouched:
+
+$$
+\tilde p = \frac{w' + \tfrac12 t' + \tfrac12 m}{n' + m}, \qquad m = 2.
+$$
+
+With $m = 2$ this is one phantom win and one phantom loss, the same as Laplace's rule of succession. It also keeps $\tilde p$ strictly between 0 and 1, which Step 3 needs. An opponent with no record on file gets $\tilde p = \tfrac12$.
+
+## Step 3: turn the win share into a rating
+
+Elo models the chance that a team rated $d$ points above its opponent wins as
+
+$$
+P(\text{win}) = \frac{1}{1 + 10^{-d/400}}.
+$$
+
+Ask what rating gap against an average team would produce a win share of $\tilde p$, and solve for $d$:
+
+$$
+\tilde p = \frac{1}{1 + 10^{-d/400}}
+\;\Longrightarrow\; \frac{1}{\tilde p} - 1 = 10^{-d/400}
+\;\Longrightarrow\; \frac{1 - \tilde p}{\tilde p} = 10^{-d/400}
+\;\Longrightarrow\; \log_{10}\frac{1 - \tilde p}{\tilde p} = -\frac{d}{400}
+\;\Longrightarrow\; d = 400 \log_{10}\frac{\tilde p}{1 - \tilde p}.
+$$
+
+So $d$ is 400 times the base-10 log odds of the win share. An average team is rated $1500$, which gives
+
+$$
+R_{\text{opp}} = 1500 + 400\, c \log_{10}\frac{\tilde p}{1 - \tilde p}.
+$$
+
+The scale $c$ is fit from the data rather than fixed at 1. A record is earned against that team's own schedule, not against an average team, and the shrinkage in Step 2 compresses every record toward .500. The fitted $c$ absorbs both effects.
+
+## Step 4: UCLA's chance in one game
+
+UCLA carries one rating per sport, $R_{\text{UCLA}}$. Let $s = +1$ at home, $s = -1$ away and $s = 0$ at a neutral site, and let $H$ be the home edge in rating points. The pregame forecast is
+
+$$
+\hat p = \frac{1}{1 + 10^{-(R_{\text{UCLA}} - R_{\text{opp}} + sH)/400}}.
+$$
+
+## Step 5: update after the game
+
+Score the result as $S = 1$ for a UCLA win, $0$ for a loss and $\tfrac12$ for a tie. UCLA's rating moves in proportion to the surprise:
+
+$$
+R_{\text{UCLA}} \leftarrow R_{\text{UCLA}} + K\,(S - \hat p).
+$$
+
+A win UCLA was given a 90% chance of earns only $0.1K$ points, while an upset loss at the same odds costs $0.9K$. The forecast for each game uses only the rating built from earlier games, so every number in the track record below was available before tip-off as far as UCLA's own results go (see the caveats about opponent records).
+
+## Step 6: between seasons
+
+Rosters turn over, so ratings are commonly pulled back toward the mean between seasons:
+
+$$
+R_{\text{UCLA}} \leftarrow 1500 + \lambda\,(R_{\text{UCLA}} - 1500), \qquad 0.5 \le \lambda \le 1.
+$$
+
+Each sport starts at $1500$ in the first season in the CSV. That season is treated as a warm-up and left out of both the fitting and the track record, since a rating that starts at average needs some games to find UCLA's level.
+
+## Step 7: fitting the four parameters
+
+The parameters are $\theta = (K, H, c, \lambda)$. For each candidate $\theta$ the model walks every game in date order and records $\hat p_i(\theta)$. With $y_i = 1$ for a UCLA win and $0$ for a loss, the fit minimizes the mean log loss over the $N$ scored games (played, past the warm-up season, ties dropped):
+
+$$
+\mathcal{L}(\theta) = -\frac{1}{N} \sum_{i=1}^{N} \Big[\, y_i \log \hat p_i(\theta) + (1 - y_i) \log\big(1 - \hat p_i(\theta)\big) \Big].
+$$
+
+This is the negative log likelihood of the results under the model, so the minimizer is the maximum likelihood estimate on the grid. The search is exhaustive over
+
+$$
+K \in \{8, 16, \dots, 240\}, \quad H \in \{0, 10, \dots, 200\}, \quad c \in \{0.2, 0.3, \dots, 3.0\}, \quad \lambda \in \{0.5, 0.6, \dots, 1.0\},
+$$
+
+about 110,000 combinations, run as one vectorized pass over the games with NumPy. A gradient method would be faster, but Elo's sequential updates make the gradient awkward and the grid takes about a second. The app caches the result and refits only when the data changes.
+
+On the December 19, 2026 snapshot the fit is $K = 88$, $H = 110$, $c = 1.6$ and $\lambda = 1.0$ over $N = 205$ games. The home edge of 110 points is worth about 15 percentage points in an even game, since $1/(1 + 10^{-110/400}) \approx 0.65$. $\lambda$ sits at the top of its range, meaning the data prefer no pull toward 1500 at all. That makes sense for programs that are consistently above average, where regressing to 1500 throws away real information. Regressing toward each program's own long-run level would be the better design once there are more seasons to estimate it from.
+
+## Step 8: scoring the forecasts
+
+Two scores are shown, both computed on the same games (scored games where ESPN also has a number). **Called** counts games where the forecast gave the eventual winner better than even odds, $\mathbf 1\{(\hat p_i > 0.5) = y_i\}$. The **Brier score** is the mean squared error of the probability,
+
+$$
+\text{BS} = \frac{1}{N} \sum_{i=1}^{N} (\hat p_i - y_i)^2,
+$$
+
+which rewards being confident and right while punishing confidence that turns out wrong. Always saying 50% scores $0.25$, and lower is better.
+
+## How it has done
+
+All scored games where ESPN also has a number, December 19, 2026 snapshot. That is 204 of the 205 games used in the fit (ESPN has nothing for one 2025-26 women's basketball game). The parameters were fit on these same games, so this flatters our model somewhat.
+
+| | Games | Called (ESPN) | Called (ours) | Brier (ESPN) | Brier (ours) |
+|---|---:|---:|---:|---:|---:|
+| Football | 37 | 25 | 26 | 0.202 | 0.203 |
+| Men's basketball | 81 | 64 | 59 | 0.147 | 0.170 |
+| Women's basketball | 86 | 82 | 81 | 0.045 | 0.048 |
+| All | 204 | 171 | 166 | 0.114 | 0.125 |
+
+A fairer test tunes the parameters on 2024-25 alone ($K = 88$, $H = 90$, $c = 1.5$, $\lambda = 1.0$) and scores the 120 games of 2025-26 and 2026-27 that the tuning never saw. There our model called 101 against ESPN's 100, with a Brier score of $0.107$ against ESPN's $0.111$. By sport, ESPN stays ahead in men's basketball ($0.127$ against our $0.142$ over 47 games), women's basketball is a wash ($0.040$ against $0.038$ over 48) and our model did better in football ($0.174$ against $0.216$), though on only 25 games.
+
+None of these gaps is statistically meaningful. Take the per-game difference $d_i = (\hat p^{\,\text{ours}}_i - y_i)^2 - (\hat p^{\,\text{ESPN}}_i - y_i)^2$, whose mean is the difference in Brier scores, with standard error $s_d/\sqrt{N}$. In sample $\bar d = +0.010$ with standard error $0.010$ ($N = 204$), and out of sample $\bar d = -0.004$ with standard error $0.013$ ($N = 120$). Both are within about one standard error of zero. ESPN rates every team from every game it plays, with rosters and efficiency stats, so matching it at all from one team's schedule and a column of records is the interesting result.
+
+## Caveats
+
+- **Opponent records for played games are later records.** The scraper saves each opponent's season record as of the scrape: its final record for a finished season, and its record to date for games already played this season. Step 1 removes the UCLA games, but the record still reflects the opponent's games after the one being predicted. Our past forecasts therefore know a little more about the opponent than a true pregame forecast would, and the track record above is optimistic for that reason. Upcoming games use records to date, so they carry no such advantage. A related shift: $c$ is fit mostly on full-season records, while early-season forecasts use short records that the $m = 2$ prior shrinks harder, so $c$ may not suit them as well. Fixing this needs each opponent's record as of each game date, which means fetching opponents' schedules.
+- **Records ignore schedule strength.** A 13-0 team that played weak opponents looks the same as a 13-0 team that played strong ones. In December 2026 the model gave UCLA women's basketball 58% against an unbeaten South Carolina while ESPN said 6%.
+- **ESPN's number for past games is whatever ESPN still serves.** The predictor endpoint returns a value for finished games, but its `lastModified` can fall after the game (for one September 2023 game it reads January 2024). It is presumably the pregame number, but that is not verified.
+- **No margin of victory and one $K$ for all sports.** A 30-point win moves the rating as much as a 1-point win, and football's 12-game season and basketball's 30-plus games share the same step size. Both would be natural next refinements.
