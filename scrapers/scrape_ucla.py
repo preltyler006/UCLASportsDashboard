@@ -179,6 +179,8 @@ def main():
         r["opp_record"] = opponent_record(sport, league, espn_season, r["opponent_id"]) or ""
         # the record the opponent brought into this game, so forecasts of past games see only what was known then
         r["opp_record_pre"] = record_before(opponent_results(sport, league, espn_season, r["opponent_id"]), r["date"])
+        # last season's final record: the forecast's starting point for the opponent before it has played much
+        r["opp_record_prev"] = opponent_record(sport, league, espn_season - 1, r["opponent_id"]) or ""
         p = win_probability(sport, league, r["event_id"])
         r["win_prob"] = "" if p is None else p
         return r
@@ -188,7 +190,7 @@ def main():
 
     out = Path(__file__).resolve().parent.parent / "data" / "ucla_games.csv"
     fields = ["sport", "season", "event_id", "date", "type", "opponent", "opponent_id", "site",
-              "ucla_score", "opp_score", "result", "opp_record", "opp_record_pre", "win_prob"]
+              "ucla_score", "opp_score", "result", "opp_record", "opp_record_pre", "opp_record_prev", "win_prob"]
     with out.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()

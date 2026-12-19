@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 BASE = 1500.0      # rating of an average (.500) team
-PRIOR_GAMES = 2    # pseudo games at .500 added to every opponent record (one win, one loss)
+PRIOR_GAMES = 8    # pseudo games added to every opponent record, at last season's win share (or .500)
 SITE_SIGN = {"Home": 1, "Away": -1, "Neutral": 0}
 GRID_K = np.arange(8, 241, 8)                     # rating points moved per unit of surprise
 GRID_H = np.arange(0, 201, 10)                    # home edge in rating points
@@ -37,11 +37,12 @@ def opponent_logit(df):
     which still carries its later results into forecasts of past games."""
     played = df[df["result"] != ""]
     pre = df["opp_record_pre"] if "opp_record_pre" in df else pd.Series("", index=df.index)
+    prev = df["opp_record_prev"] if "opp_record_prev" in df else pd.Series("", index=df.index)
     out = []
     for i, r in df.iterrows():
         rec = parse_record(pre[i])
         if rec is not None:  # only games before this one, so there is nothing to take out
-            out.append(_logit(*rec))
+            out.append(_logit(*rec, center=_share(parse_record(prev[i]))))
             continue
         rec = parse_record(r["opp_record"])
         if rec is None:
@@ -58,9 +59,18 @@ def opponent_logit(df):
     return np.array(out)
 
 
-def _logit(w, l, t):
-    """log10 odds of a record's win share after adding PRIOR_GAMES pseudo games at .500."""
-    share = (w + t / 2 + PRIOR_GAMES / 2) / (w + l + t + PRIOR_GAMES)
+def _share(rec):
+    """Win share of last season's record, itself shrunk by one win and one loss; .500 when there is none."""
+    if rec is None:
+        return 0.5
+    w, l, t = rec
+    return (w + t / 2 + 1) / (w + l + t + 2)
+
+
+def _logit(w, l, t, center=0.5):
+    """log10 odds of a record's win share after adding PRIOR_GAMES pseudo games at the center share
+    (last season's share for a pregame record, .500 otherwise)."""
+    share = (w + t / 2 + PRIOR_GAMES * center) / (w + l + t + PRIOR_GAMES)
     return float(np.log10(share / (1 - share)))
 
 
