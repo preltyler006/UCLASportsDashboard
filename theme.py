@@ -793,7 +793,8 @@ def box_score(box, opp_abbr, halves=False, href="", field=None, photo_field=None
     box is one entry of data/boxscores.json. halves labels basketball periods H1/H2 instead of 1-4.
     field, for football, is (home team logo HTML, caption, conference logo HTML or ''): a small field
     drawn above the line score, with an empty home logo for a neutral site.
-    photo_field, when the host has a photo-built field, is (svg markup, photo credit) and replaces the CSS field."""
+    photo_field, for an away game, is (svg markup, photo credit or '') for the host's photo-built or drawn field
+    and replaces the CSS field."""
     line = box.get("line", {})
     u, o = line.get("ucla", []), line.get("opp", [])
     base = 2 if halves else 4

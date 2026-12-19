@@ -4,8 +4,9 @@ Top-down football field graphic for the UCLA Sports Dashboard.
 Standard library only. app.py calls photo_field(team_id) for each football box
 score: it returns the photo-built field from assets/fields/<id>.svg and the photo
 credit from <id>.json when tools/field_from_photo.py has made one, else None (the
-box score then keeps its small CSS field). field_svg() draws a plain field and is
-what the generator builds on.
+box score then falls back to drawn_field(), the same field drawn in the team's
+ESPN colors with its logo). field_svg() draws the field itself and is what the
+generator builds on.
 
 Geometry follows NCAA field markings: 120 x 53 1/3 yd, college hashes
 60 ft from each sideline, numbers 2 yd tall with their tops 9 yd from the
@@ -14,6 +15,7 @@ sideline, direction arrows pointing to the nearer goal line.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -82,6 +84,7 @@ def field_svg(
     max_width: int = 900,
     endzone_markup: str | None = None,
     turf: tuple[str, str] | None = None,
+    logo_disc: bool = False,
 ) -> str:
     """Return an inline <svg> string of the home team's field.
 
@@ -95,10 +98,11 @@ def field_svg(
     endzone_markup  SVG shapes to use as end zone lettering instead of plain text
                   (field_from_photo.py traces these from a real stadium photo)
     turf          (stripe_a, stripe_b) colors; defaults to a standard green
+    logo_disc     draw a white disc behind the midfield logo, so green or dark logos stay visible on turf
     """
     uid = hashlib.md5(f"{team_name}{logo_url}".encode()).hexdigest()[:8]
     turf_a, turf_b = turf or (TURF_A, TURF_B)
-    ez = escape((endzone_text or team_name).upper())
+    ez = escape((team_name if endzone_text is None else endzone_text).upper())
     W = FIELD_W + 2 * M
     H = FIELD_H + 2 * M
     mid_y = _y(80 / 3)
@@ -188,6 +192,8 @@ def field_svg(
     # midfield logo
     cx = _x(60)
     size = 11 * S
+    if logo_url and logo_disc:
+        parts.append(f'<circle cx="{cx:.1f}" cy="{mid_y:.1f}" r="{0.62 * size:.1f}" fill="#ffffff" opacity="0.92"/>')
     if logo_url:
         parts.append(f'<image href="{escape(logo_url)}" x="{cx - size / 2:.1f}" y="{mid_y - size / 2:.1f}" '
                      f'width="{size:.1f}" height="{size:.1f}" preserveAspectRatio="xMidYMid meet"/>')
@@ -207,6 +213,40 @@ def field_svg(
 def slugify(name: str) -> str:
     """File name stem for a team: "Texas A&M" -> "texas-a-m"."""
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def _luminance(hex_color: str) -> float:
+    """WCAG relative luminance of a '#rrggbb' color."""
+    rgb = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(a: str, b: str) -> float:
+    """WCAG contrast ratio between two '#rrggbb' colors, from 1 (same) to 21 (black on white)."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _hex(value: str, default: str) -> str:
+    """ESPN stores colors as 'rrggbb' without the '#'; anything unreadable gets the default."""
+    v = (value or "").strip().lstrip("#")
+    return f"#{v.lower()}" if re.fullmatch(r"[0-9a-fA-F]{6}", v) else default
+
+
+@lru_cache(maxsize=None)
+def drawn_field(team_id: str, school: str, color: str, alt_color: str, logo_path: str = "") -> str:
+    """A drawn field for a team without a photo-built one: end zones in its ESPN color, the school name
+    in plain block letters in its alternate color (white or black instead when the two barely contrast,
+    below 3:1) and its logo at midfield. Cached per team for the life of the server process."""
+    endzone = _hex(color, "#003B5C")
+    letters = _hex(alt_color, "#FFFFFF")
+    if _contrast(endzone, letters) < 3:
+        letters = "#FFFFFF" if _contrast(endzone, "#FFFFFF") >= _contrast(endzone, "#000000") else "#000000"
+    logo = None
+    if logo_path and Path(logo_path).exists():
+        logo = "data:image/png;base64," + base64.b64encode(Path(logo_path).read_bytes()).decode()
+    return field_svg(school, primary=endzone, secondary=letters, logo_url=logo, endzone_text=school, logo_disc=True)
 
 
 @lru_cache(maxsize=None)

@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 import theme
-from field_graphic import photo_field
+from field_graphic import drawn_field, photo_field
 
 SPORT_NAMES = {"football": "Football", "mbb": "Men's Basketball", "wbb": "Women's Basketball"}
 
@@ -34,6 +34,7 @@ df = pd.read_csv(DATA / "ucla_games.csv", dtype=str).fillna("")
 df["date"] = pd.to_datetime(df["date"], utc=True).dt.tz_convert(TZ)
 teams = pd.read_csv(DATA / "teams.csv", dtype=str).fillna("")
 ABBR = dict(zip(teams["team_id"], teams["abbreviation"]))
+TEAM = teams.set_index("team_id")  # school name (location) and ESPN colors, for drawn fields
 
 box_file = DATA / "boxscores.json"  # written by scrapers/scrape_boxscores.py, keyed by event_id
 BOXES = json.loads(box_file.read_text()) if box_file.exists() else {}
@@ -129,6 +130,16 @@ sdf = df[df["season"] == season]
 st.markdown(theme.hero(season, SPORT_NAMES.values(), titles=NCAA_TEAM_TITLES), unsafe_allow_html=True)
 
 
+def host_field(r):
+    """(svg, '') for the host's field drawn in its ESPN colors, used when no photo-built field exists.
+    None when teams.csv has no colors for the host (the box score then keeps its CSS field)."""
+    if r["opponent_id"] not in TEAM.index or not TEAM.at[r["opponent_id"], "color"]:
+        return None
+    t = TEAM.loc[r["opponent_id"]]
+    logo_path = DATA.parent / "assets" / "logos" / f'{r["opponent_id"]}.png'
+    return drawn_field(r["opponent_id"], t["location"] or short_name(r), t["color"], t["alt_color"], str(logo_path)), ""
+
+
 def box_html(r):
     """Expandable box score for a played game, or '' when the box score scraper has none for it."""
     box = BOXES.get(r["event_id"])
@@ -139,8 +150,8 @@ def box_html(r):
         conf = theme.team_logo(f'conf_{box["home_group"]}', "Conference") if box.get("home_group") in CONF_LOGOS else ""
         field = {"Home": (theme.team_logo(UCLA_ID, "UCLA"), "UCLA home field", conf),
                  "Away": (logo(r), f"{short_name(r)} home field", conf)}.get(r["site"], ("", "Neutral site", ""))
-        # a photo-built field of the host's stadium, if tools/field_from_photo.py made one (never UCLA's)
-        art = photo_field(r["opponent_id"]) if r["site"] == "Away" else None
+        if r["site"] == "Away":
+            art = photo_field(r["opponent_id"]) or host_field(r)
     return theme.box_score(box, short_name(r), halves=r["sport"] == "mbb", href=espn_url(r), field=field,
                            photo_field=art)
 

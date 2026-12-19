@@ -35,7 +35,7 @@ scrapers/
 data/
   ucla_games.csv    one row per game (committed snapshot)
   last_updated.txt  when scrape_ucla.py last ran (shown as "Updated" on the page)
-  teams.csv         team_id, name, abbreviation, logo_file
+  teams.csv         team_id, name, abbreviation, logo_file, location, color, alt_color
   news.csv          sport, published, title, link (headlines only)
   boxscores.json    compact box score per played game, keyed by ESPN event id
 assets/
@@ -52,7 +52,7 @@ assets/
 
 ## Field graphics
 
-Football box scores open with a small CSS field. For an away game at a stadium with a photo-built field in `assets/fields/<team_id>.svg`, that real field is drawn instead, with the photo's credit small in its corner. `field_graphic.py` (standard library only) draws the field with NCAA markings and looks the files up by ESPN team id, the same way logos are found.
+Football box scores open with a field. For an away game it is the host's: a photo-built field from `assets/fields/<team_id>.svg` when one exists, with the photo's credit small in its corner, otherwise a field drawn in the host's ESPN colors with the school name in the end zones and its logo at midfield. Home games show a small CSS field with UCLA's logo, and neutral sites a plain one. `field_graphic.py` (standard library only) draws the fields with NCAA markings and looks photo-built ones up by ESPN team id, the same way logos are found. The colors and school names come from `data/teams.csv`.
 
 `tools/field_from_photo.py` is the optional offline generator for those files. It searches Wikimedia Commons for an aerial photo of the stadium (or takes one with `--photo`), finds the field with OpenCV, traces the real end zone lettering into vector paths, samples the turf and end zone colors and places the ESPN logo at midfield. It writes `<team_id>.svg`, `<team_id>.json` (colors plus the photo's author and license, which the page shows as the credit) and `<team_id>_debug.jpg` to `assets/fields/`. Its extra dependency, OpenCV, is in `tools/requirements.txt`, apart from the app's:
 
