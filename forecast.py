@@ -32,10 +32,17 @@ def parse_record(rec):
 
 
 def opponent_logit(df):
-    """log10 odds of each opponent's shrunk win share, from its record minus its games against UCLA."""
+    """log10 odds of each opponent's shrunk win share. Uses opp_record_pre, the record it brought into the game,
+    when the CSV has it. Otherwise falls back to opp_record (its record at scrape time) minus its UCLA games,
+    which still carries its later results into forecasts of past games."""
     played = df[df["result"] != ""]
+    pre = df["opp_record_pre"] if "opp_record_pre" in df else pd.Series("", index=df.index)
     out = []
-    for _, r in df.iterrows():
+    for i, r in df.iterrows():
+        rec = parse_record(pre[i])
+        if rec is not None:  # only games before this one, so there is nothing to take out
+            out.append(_logit(*rec))
+            continue
         rec = parse_record(r["opp_record"])
         if rec is None:
             out.append(0.0)  # unknown record: treat as an average team
@@ -47,10 +54,14 @@ def opponent_logit(df):
         l -= (meetings == "W").sum()
         w -= (meetings == "L").sum()
         t -= (meetings == "T").sum()
-        w, l, t = max(w, 0), max(l, 0), max(t, 0)
-        share = (w + t / 2 + PRIOR_GAMES / 2) / (w + l + t + PRIOR_GAMES)
-        out.append(float(np.log10(share / (1 - share))))
+        out.append(_logit(max(w, 0), max(l, 0), max(t, 0)))
     return np.array(out)
+
+
+def _logit(w, l, t):
+    """log10 odds of a record's win share after adding PRIOR_GAMES pseudo games at .500."""
+    share = (w + t / 2 + PRIOR_GAMES / 2) / (w + l + t + PRIOR_GAMES)
+    return float(np.log10(share / (1 - share)))
 
 
 def walk(df, k, h, c, carry):

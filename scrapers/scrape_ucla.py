@@ -77,6 +77,42 @@ def win_probability(sport, league, event_id):
     return None
 
 
+_sched_cache = {}
+
+
+def opponent_results(sport, league, espn_season, team_id):
+    """(date, 'W'/'L'/'T') for each of a team's completed games that season, regular season and postseason,
+    from its own ESPN schedule. Used to rebuild its record as it stood before each UCLA game."""
+    key = (sport, league, espn_season, team_id)
+    if key in _sched_cache:
+        return _sched_cache[key]
+    out = []
+    for st in (2, 3):
+        try:
+            j = get_json(SITE.format(s=sport, l=league, t=team_id, y=espn_season, st=st))
+        except Exception:
+            continue
+        for ev in j.get("events", []):
+            comp = ev["competitions"][0]
+            if not comp.get("status", {}).get("type", {}).get("completed", False):
+                continue
+            me = next((c for c in comp["competitors"] if c["id"] == team_id), None)
+            other = next((c for c in comp["competitors"] if c["id"] != team_id), None)
+            if me and other:
+                out.append((ev["date"], "W" if me.get("winner") else ("L" if other.get("winner") else "T")))
+    _sched_cache[key] = sorted(set(out))  # the two feeds can overlap
+    return _sched_cache[key]
+
+
+def record_before(results, when):
+    """'W-L' (or 'W-L-T' with ties) from the games dated strictly before when, or '' if the schedule was empty."""
+    if not results:
+        return ""
+    prior = [r for d, r in results if d < when]
+    w, l, t = prior.count("W"), prior.count("L"), prior.count("T")
+    return f"{w}-{l}" + (f"-{t}" if t else "")
+
+
 def score(c):
     s = c.get("score")
     if isinstance(s, dict):
@@ -139,7 +175,10 @@ def main():
 
     def add_record(r):
         sport, league = SPORTS[r["sport"]]
-        r["opp_record"] = opponent_record(sport, league, r.pop("_espn_season"), r["opponent_id"]) or ""
+        espn_season = r.pop("_espn_season")
+        r["opp_record"] = opponent_record(sport, league, espn_season, r["opponent_id"]) or ""
+        # the record the opponent brought into this game, so forecasts of past games see only what was known then
+        r["opp_record_pre"] = record_before(opponent_results(sport, league, espn_season, r["opponent_id"]), r["date"])
         p = win_probability(sport, league, r["event_id"])
         r["win_prob"] = "" if p is None else p
         return r
@@ -149,7 +188,7 @@ def main():
 
     out = Path(__file__).resolve().parent.parent / "data" / "ucla_games.csv"
     fields = ["sport", "season", "event_id", "date", "type", "opponent", "opponent_id", "site",
-              "ucla_score", "opp_score", "result", "opp_record", "win_prob"]
+              "ucla_score", "opp_score", "result", "opp_record", "opp_record_pre", "win_prob"]
     with out.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()

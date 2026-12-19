@@ -262,6 +262,6 @@ for tab, (key, name) in zip(tabs, SPORT_NAMES.items()):
 st.markdown('<div class="source">Data: ESPN public API. Opponent records are each team\'s overall record '
             'for that season (to date, for a season in progress). Win chances are ESPN\'s pregame matchup '
             'predictor (FPI for football, BPI for basketball) as of the last update, beside our own Elo model '
-            '(UCLA rated game by game, opponents rated from their records; method in FORECAST.md).<br>'
+            '(UCLA rated game by game, opponents rated from their record before each game; method in FORECAST.md).<br>'
             'Unofficial fan project. Not affiliated with, endorsed by, or sponsored by UCLA or UCLA Athletics.</div>',
             unsafe_allow_html=True)
