@@ -1,153 +1,129 @@
 """
 Our own pregame win forecast, set beside ESPN's FPI / BPI number. The math is written out in FORECAST.md.
 
-UCLA gets an Elo rating per sport, updated after every game. The CSV holds only UCLA's games, so opponents
-cannot be rated the same way. Instead each opponent's rating comes from its record that season, with its games
-against UCLA taken out (so the result being predicted never leaks into the prediction) and shrunk toward .500.
+Every Division I team gets an Elo rating per sport, updated after every game in data/league_games.csv
+(scrapers/scrape_league.py), so an opponent is rated by whom it beat and lost to rather than by its record.
+Each update is weighted by the log of the margin. Teams outside Division I start below average.
 
-Four parameters are fit by grid search on log loss: the Elo step size K, the home edge H, the scale c that
-turns an opponent's record into rating points and the share of UCLA's rating carried into the next season. Every prediction uses only UCLA results from before that game.
+Four parameters per sport are fit by grid search on log loss over every league game after the first
+(warm-up) season: the step size K, the home edge H, the share of a rating carried into the next season
+and how far below average non-Division I teams start. UCLA's games are under 1% of those games, so the
+track record against ESPN is close to out of sample. Every forecast uses only games played before it.
 """
 import numpy as np
 import pandas as pd
 
-BASE = 1500.0      # rating of an average (.500) team
-PRIOR_GAMES = 8    # pseudo games added to every opponent record, at last season's win share (or .500)
-SITE_SIGN = {"Home": 1, "Away": -1, "Neutral": 0}
-GRID_K = np.arange(8, 241, 8)                     # rating points moved per unit of surprise
-GRID_H = np.arange(0, 201, 10)                    # home edge in rating points
-GRID_C = np.round(np.arange(0.2, 3.01, 0.1), 2)   # record-to-rating scale
-GRID_CARRY = np.round(np.arange(0.5, 1.01, 0.1), 2)  # share of UCLA's distance from BASE kept between seasons
+BASE = 1500.0                                     # rating of an average Division I team
+UCLA_ID = "26"
+GRID_K = np.arange(40, 241, 20)                   # rating points moved per unit of surprise
+GRID_H = np.arange(20, 161, 20)                   # home edge in rating points
+GRID_CARRY = np.round(np.arange(0.6, 1.01, 0.1), 2)  # share of a team's distance from its start kept each season
+GRID_GAP = np.arange(0, 1201, 300)                # how far below BASE a non-Division I team starts
 
 
-def parse_record(rec):
-    """'8-5' or '8-5-1' as (wins, losses, ties), or None when blank or unreadable."""
-    try:
-        parts = [int(x) for x in str(rec).split("-")]
-    except ValueError:
-        return None
-    if len(parts) not in (2, 3):
-        return None
-    return (parts[0], parts[1], parts[2] if len(parts) == 3 else 0)
+def margin_weight(margin):
+    """How much a result moves the ratings: ln(|margin| + 1) / ln(11), so a 10-point game counts as 1,
+    a 1-point game as about 0.29 and a 40-point rout as about 1.55. Works on scalars or arrays."""
+    return np.log(np.abs(margin) + 1) / np.log(11)
 
 
-def opponent_logit(df):
-    """log10 odds of each opponent's shrunk win share. Uses opp_record_pre, the record it brought into the game,
-    when the CSV has it. Otherwise falls back to opp_record (its record at scrape time) minus its UCLA games,
-    which still carries its later results into forecasts of past games."""
-    played = df[df["result"] != ""]
-    pre = df["opp_record_pre"] if "opp_record_pre" in df else pd.Series("", index=df.index)
-    prev = df["opp_record_prev"] if "opp_record_prev" in df else pd.Series("", index=df.index)
-    out = []
-    for i, r in df.iterrows():
-        rec = parse_record(pre[i])
-        if rec is not None:  # only games before this one, so there is nothing to take out
-            out.append(_logit(*rec, center=_share(parse_record(prev[i]))))
-            continue
-        rec = parse_record(r["opp_record"])
-        if rec is None:
-            out.append(0.0)  # unknown record: treat as an average team
-            continue
-        w, l, t = rec
-        meetings = played[(played["sport"] == r["sport"]) & (played["season"] == r["season"])
-                          & (played["opponent_id"] == r["opponent_id"])]["result"]
-        # a UCLA win is an opponent loss, and the reverse
-        l -= (meetings == "W").sum()
-        w -= (meetings == "L").sum()
-        t -= (meetings == "T").sum()
-        out.append(_logit(max(w, 0), max(l, 0), max(t, 0)))
-    return np.array(out)
-
-
-def _share(rec):
-    """Win share of last season's record, itself shrunk by one win and one loss; .500 when there is none."""
-    if rec is None:
-        return 0.5
-    w, l, t = rec
-    return (w + t / 2 + 1) / (w + l + t + 2)
-
-
-def _logit(w, l, t, center=0.5):
-    """log10 odds of a record's win share after adding PRIOR_GAMES pseudo games at the center share
-    (last season's share for a pregame record, .500 otherwise)."""
-    share = (w + t / 2 + PRIOR_GAMES * center) / (w + l + t + PRIOR_GAMES)
-    return float(np.log10(share / (1 - share)))
-
-
-def walk(df, k, h, c, carry):
-    """Walk every game in date order, yielding (row number, UCLA's pregame chance, UCLA's pregame rating).
-    k, h, c, carry are arrays (one entry per parameter set) or scalars, so each yield is one value per set."""
-    k, h, c, carry = (np.atleast_1d(np.asarray(x, dtype=float)) for x in (k, h, c, carry))
-    n = np.broadcast(k, h, c, carry).shape
+def walk(games, d1, k, h, carry, gap):
+    """Walk one sport's league games in date order. k, h, carry, gap are arrays (one entry per parameter
+    set) or scalars. Yields (row number, home team's pregame chance, ratings before the game), then returns
+    (ratings, each team's last season) after the last game. A team's rating starts at BASE (Division I,
+    per d1) or BASE - gap, and each new season keeps carry of its distance from that start."""
+    k, h, carry, gap = (np.atleast_1d(np.asarray(x, dtype=float)) for x in (k, h, carry, gap))
+    n = np.broadcast(k, h, carry, gap).shape
     rating, season_of = {}, {}
-    logit = df["opp_logit"].to_numpy()
-    for i, r in enumerate(df.itertuples(index=False)):
-        sport = r.sport
-        if sport not in rating:
-            rating[sport] = np.full(n, BASE)
-        elif season_of[sport] != r.season:
-            rating[sport] = BASE + carry * (rating[sport] - BASE)
-        season_of[sport] = r.season
-        opp = BASE + 400 * c * logit[i]
-        diff = rating[sport] - opp + h * SITE_SIGN.get(r.site, 0)
+    margin = (games["home_score"].astype(int) - games["away_score"].astype(int)).to_numpy()
+    for i, r in enumerate(games.itertuples(index=False)):
+        for team in (r.home_id, r.away_id):
+            start = BASE if team in d1 else BASE - gap
+            if team not in rating:
+                rating[team] = np.broadcast_to(start, n).astype(float)
+            elif season_of[team] != r.season:
+                rating[team] = start + carry * (rating[team] - start)
+            season_of[team] = r.season
+        diff = rating[r.home_id] - rating[r.away_id] + (0 if str(r.neutral) == "1" else 1) * h
         p = 1 / (1 + 10 ** (-diff / 400))
-        yield i, p, rating[sport]
-        if r.result in ("W", "L", "T"):
-            score = {"W": 1.0, "L": 0.0, "T": 0.5}[r.result]
-            rating[sport] = rating[sport] + k * margin_weight(r.ucla_score, r.opp_score) * (score - p)
+        yield i, p, rating
+        score = 1.0 if margin[i] > 0 else 0.0 if margin[i] < 0 else 0.5
+        delta = k * margin_weight(margin[i]) * (score - p)
+        rating[r.home_id] = rating[r.home_id] + delta
+        rating[r.away_id] = rating[r.away_id] - delta
+    return rating, season_of
 
 
-def margin_weight(ucla_score, opp_score):
-    """How much a result moves the rating, by margin: ln(|margin| + 1) / ln(11), so a 10-point game
-    counts as 1, a 1-point game as about 0.29 and a 40-point rout as about 1.55."""
-    margin = abs(int(ucla_score) - int(opp_score))
-    return float(np.log(margin + 1) / np.log(11))
-
-
-def grid_log_loss(df, mask, k, h, c, carry):
-    """Mean log loss over the games in mask, for every parameter set at once. Sums as it walks, so memory
-    stays at a few arrays the size of the grid however many games there are."""
-    total = 0.0
-    won = (df["result"] == "W").to_numpy()
-    for i, p, _ in walk(df, k, h, c, carry):
-        if mask[i]:
+def fit_sport(games, d1):
+    """Grid-search K, H, carry and gap on mean log loss over one sport's games after its first season
+    (ties left out). Returns the best parameters, their log loss and how many games it averaged over."""
+    grid = [g.ravel() for g in np.meshgrid(GRID_K, GRID_H, GRID_CARRY, GRID_GAP, indexing="ij")]
+    scored = (games["season"] != games["season"].min()).to_numpy()
+    margin = (games["home_score"].astype(int) - games["away_score"].astype(int)).to_numpy()
+    total, count = 0.0, 0
+    for i, p, _ in walk(games, d1, *grid):
+        if scored[i] and margin[i] != 0:
             p = np.clip(p, 1e-6, 1 - 1e-6)
-            total = total - (np.log(p) if won[i] else np.log(1 - p))
-    return total / mask.sum()
-
-
-def scored_mask(df):
-    """Games that count toward fitting and the track record: played, not a tie, and past each sport's
-    first season, which only warms the rating up from 1500."""
-    first = df.groupby("sport")["season"].transform("min")
-    return (df["result"].isin(["W", "L"]) & (df["season"] != first)).to_numpy()
-
-
-def fit(games):
-    """Fit K, H, c and the carry-over on all played games, then add our probability (percent) and UCLA's pregame rating
-    to every game. Returns (games with columns opp_logit, scored, warmup, our_prob, elo; dict of fitted
-    parameters, or None when there is no season past the warm-up to fit on, in which case our_prob is blank).
-    scored is set here, on the full history, so scores() can be called on any slice of the result."""
-    df = games.sort_values(["date", "event_id"], kind="stable").reset_index(drop=True).copy()
-    df["opp_logit"] = opponent_logit(df)
-    mask = scored_mask(df)
-    df["scored"] = mask
-    first = df.groupby("sport")["season"].transform("min")
-    df["warmup"] = df["season"] == first
-    if not mask.any():
-        # one season only: nothing past the warm-up to fit on, so no forecast rather than one from arbitrary parameters
-        df["our_prob"], df["elo"] = "", ""
-        return df, None
-    grid = [g.ravel() for g in np.meshgrid(GRID_K, GRID_H, GRID_C, GRID_CARRY, indexing="ij")]
-    loss = grid_log_loss(df, mask, *grid)
+            total = total - (np.log(p) if margin[i] > 0 else np.log(1 - p))
+            count += 1
+    loss = total / count
     best = int(loss.argmin())
-    params = {name: float(g[best]) for name, g in zip(("K", "H", "c", "carry"), grid)}
-    params.update(log_loss=float(loss[best]), games=int(mask.sum()))
-    df["our_prob"], df["elo"] = 0.0, 0.0
-    for i, p, rating in walk(df, params["K"], params["H"], params["c"], params["carry"]):
-        df.loc[i, "our_prob"] = 100 * float(p[0])  # unrounded; the page formats it to one decimal
-        df.loc[i, "elo"] = round(float(rating[0]))
+    params = {name: float(g[best]) for name, g in zip(("K", "H", "carry", "gap"), grid)}
+    params.update(log_loss=float(loss[best]), games=count)
+    return params
+
+
+def fit(games, league, d1_teams):
+    """Fit each sport on the league games, then add our probability (percent, unrounded) and UCLA's pregame
+    rating to every UCLA game. Returns (games sorted by date with columns warmup, scored, our_prob, elo; dict of
+    fitted parameters per sport). scored marks played W/L games after the league's warm-up season; it is
+    set on the full history so scores() can be called on any slice."""
+    df = games.sort_values(["date", "event_id"], kind="stable").reset_index(drop=True).copy()
+    df["our_prob"], df["elo"] = np.nan, np.nan
+    params = {}
+    for sport, lg in league.groupby("sport"):
+        lg = lg.sort_values(["date", "event_id"], kind="stable").reset_index(drop=True)
+        d1 = set(d1_teams.loc[d1_teams["sport"] == sport, "team_id"])
+        params[sport] = p = fit_sport(lg, d1)
+        pregame, (rating, season_of) = _replay(lg, d1, p)
+
+        def current(team, season):
+            """A team's latest rating, with the season carry applied if the game is in a new season."""
+            start = BASE if team in d1 else BASE - p["gap"]
+            if team not in rating:
+                return start
+            r = float(rating[team][0])
+            return r if season_of[team] == season else start + p["carry"] * (r - start)
+
+        for i in df.index[df["sport"] == sport]:
+            r = df.loc[i]
+            if r["event_id"] in pregame:
+                prob, elo = pregame[r["event_id"]]
+            else:  # not in the league file yet (upcoming): from the latest ratings
+                us, them = current(UCLA_ID, r["season"]), current(r["opponent_id"], r["season"])
+                edge = {"Home": 1, "Away": -1}.get(r["site"], 0) * p["H"]
+                prob, elo = 1 / (1 + 10 ** (-(us - them + edge) / 400)), us
+            df.loc[i, "our_prob"], df.loc[i, "elo"] = 100 * prob, round(elo)
+    first = league["season"].min()
+    df["warmup"] = df["season"] == first  # the league's first season only warms the ratings up
+    df["scored"] = df["result"].isin(["W", "L"]) & ~df["warmup"] & df["our_prob"].notna()
     return df, params
+
+
+def _replay(lg, d1, p):
+    """One walk with the fitted parameters. Returns ({event_id: (UCLA's chance, UCLA's pregame rating)}
+    for UCLA's games, (final ratings, each team's last season))."""
+    pregame = {}
+    gen = walk(lg, d1, p["K"], p["H"], p["carry"], p["gap"])
+    while True:
+        try:
+            i, prob, rating = next(gen)
+        except StopIteration as done:
+            return pregame, done.value
+        home, away = lg.at[i, "home_id"], lg.at[i, "away_id"]
+        if UCLA_ID in (home, away):
+            chance = float(prob[0]) if home == UCLA_ID else 1 - float(prob[0])
+            pregame[lg.at[i, "event_id"]] = (chance, float(rating[UCLA_ID][0]))
 
 
 def scores(df):

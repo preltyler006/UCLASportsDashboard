@@ -32,14 +32,18 @@ st.markdown(theme.CSS, unsafe_allow_html=True)
 
 
 @st.cache_data
-def with_forecast(games):
-    """Our Elo forecast for every game (see forecast.py). Cached, so the grid search reruns only when the data changes."""
-    return forecast.fit(games)
+def with_forecast(games, league_stamp):
+    """Our Elo forecast for every UCLA game (see forecast.py), fit on every Division I game in
+    data/league_games.csv. Cached, so the grid search reruns only when the UCLA games change or the
+    league file does (league_stamp is its modification time, a cheap stand-in for hashing 60k rows)."""
+    league = pd.read_csv(DATA / "league_games.csv", dtype=str)
+    d1 = pd.read_csv(DATA / "d1_teams.csv", dtype=str)
+    return forecast.fit(games, league, d1)
 
 
 df = pd.read_csv(DATA / "ucla_games.csv", dtype=str).fillna("")
 df["date"] = pd.to_datetime(df["date"], utc=True).dt.tz_convert(TZ)
-df, FORECAST_PARAMS = with_forecast(df)
+df, FORECAST_PARAMS = with_forecast(df, (DATA / "league_games.csv").stat().st_mtime)
 teams = pd.read_csv(DATA / "teams.csv", dtype=str).fillna("")
 ABBR = dict(zip(teams["team_id"], teams["abbreviation"]))
 
@@ -262,6 +266,6 @@ for tab, (key, name) in zip(tabs, SPORT_NAMES.items()):
 st.markdown('<div class="source">Data: ESPN public API. Opponent records are each team\'s overall record '
             'for that season (to date, for a season in progress). Win chances are ESPN\'s pregame matchup '
             'predictor (FPI for football, BPI for basketball) as of the last update, beside our own Elo model '
-            '(UCLA rated game by game, opponents rated from their record before each game; method in FORECAST.md).<br>'
+            '(every Division I team rated from every game since 2022-23; method in FORECAST.md).<br>'
             'Unofficial fan project. Not affiliated with, endorsed by, or sponsored by UCLA or UCLA Athletics.</div>',
             unsafe_allow_html=True)
