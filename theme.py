@@ -752,7 +752,8 @@ def game_row(dow, day, site, opponent, tag, opp_record, result, score, logo="", 
              f'<div class="rec"{rec_style}><div class="k">Opp. record</div><div class="v">{rec}</div></div>'
              f'<div class="res">{res}</div>')
     if detail:
-        return (f'<details class="gx"><summary class="game" title="{escape(opponent)}: show box score">{inner}</summary>'
+        # one shared name makes the box scores an exclusive accordion: opening one closes the others (no JavaScript)
+        return (f'<details class="gx" name="box"><summary class="game" title="{escape(opponent)}: show box score">{inner}</summary>'
                 f'{detail}</details>')
     return _box("game", inner, href, opponent)
 
