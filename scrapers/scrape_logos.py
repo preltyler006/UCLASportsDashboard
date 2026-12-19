@@ -2,7 +2,8 @@
 Build the team logo reference table.
 
 Writes:
-    data/teams.csv         one row per team: team_id, name, abbreviation, logo_file
+    data/teams.csv         one row per team: team_id, name, abbreviation, logo_file,
+                           location (school name, e.g. Michigan), color, alt_color (hex, no #)
     assets/logos/<id>.png  one small logo per team, named by ESPN team id
 
 The dashboard looks a logo up by opponent_id, so data/teams.csv is the pointer table
@@ -52,16 +53,21 @@ def fetch(url):
         return r.read()
 
 
+FIELDS = ["team_id", "name", "abbreviation", "logo_file", "location", "color", "alt_color"]
+
+
 def parse_teams(payload):
-    """Pull (id, name, abbreviation) out of an ESPN teams response."""
+    """One dict per team in an ESPN teams response: id, name, abbreviation, school name and colors.
+    The colors paint each team's drawn football field (field_graphic.py)."""
     out = []
     for sport in payload.get("sports", []):
         for league in sport.get("leagues", []):
             for item in league.get("teams", []):
                 t = item.get("team", item)
                 if t.get("id"):
-                    out.append((str(t["id"]), t.get("displayName") or t.get("name", ""),
-                                t.get("abbreviation", "")))
+                    out.append({"team_id": str(t["id"]), "name": t.get("displayName") or t.get("name", ""),
+                                "abbreviation": t.get("abbreviation", ""), "location": t.get("location", ""),
+                                "color": t.get("color", ""), "alt_color": t.get("alternateColor", "")})
     return out
 
 
@@ -73,13 +79,13 @@ def collect_teams():
         except Exception as e:
             print(f"warn: team list {l} group {g}: {e}", file=sys.stderr)
             continue
-        for tid, name, abbr in found:
-            teams.setdefault(tid, (name, abbr))
+        for t in found:
+            teams.setdefault(t["team_id"], t)
     # opponents UCLA has actually played, including any non-D1 schools
     if GAMES_CSV.exists():
         with GAMES_CSV.open(newline="") as f:
             for row in csv.DictReader(f):
-                teams.setdefault(row["opponent_id"], (row["opponent"], ""))
+                teams.setdefault(row["opponent_id"], {"team_id": row["opponent_id"], "name": row["opponent"]})
     return teams
 
 
@@ -125,11 +131,10 @@ def main():
         sys.exit("no teams found; check your network connection")
     with ThreadPoolExecutor(max_workers=8) as ex:
         ok = dict(ex.map(lambda t: download_logo(t, refresh), teams))
-    rows = [{"team_id": tid, "name": name, "abbreviation": abbr,
-             "logo_file": f"{tid}.png" if ok[tid] else ""}
-            for tid, (name, abbr) in sorted(teams.items(), key=lambda kv: kv[1][0])]
+    rows = [{**{k: "" for k in FIELDS}, **t, "logo_file": f"{tid}.png" if ok[tid] else ""}
+            for tid, t in sorted(teams.items(), key=lambda kv: kv[1]["name"])]
     with TEAMS_CSV.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["team_id", "name", "abbreviation", "logo_file"])
+        w = csv.DictWriter(f, fieldnames=FIELDS)
         w.writeheader()
         w.writerows(rows)
     missing = [r["name"] for r in rows if not r["logo_file"]]
