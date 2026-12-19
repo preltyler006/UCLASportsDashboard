@@ -1,0 +1,112 @@
+[
+ {
+  "team": "Arizona",
+  "stadium": "Casino Del Sol Stadium",
+  "espn_id": 12
+ },
+ {
+  "team": "California",
+  "stadium": "California Memorial Stadium",
+  "espn_id": 25
+ },
+ {
+  "team": "Hawai'i",
+  "stadium": "Clarence T.C. Ching Athletics Complex",
+  "espn_id": 62
+ },
+ {
+  "team": "Indiana",
+  "stadium": "Memorial Stadium",
+  "espn_id": 84
+ },
+ {
+  "team": "LSU",
+  "stadium": "Tiger Stadium",
+  "espn_id": 99
+ },
+ {
+  "team": "Maryland",
+  "stadium": "SECU Stadium",
+  "espn_id": 120
+ },
+ {
+  "team": "Michigan",
+  "stadium": "Michigan Stadium",
+  "espn_id": 130
+ },
+ {
+  "team": "Michigan State",
+  "stadium": "Spartan Stadium",
+  "espn_id": 127
+ },
+ {
+  "team": "Minnesota",
+  "stadium": "Huntington Bank Stadium",
+  "espn_id": 135
+ },
+ {
+  "team": "Nebraska",
+  "stadium": "Memorial Stadium",
+  "espn_id": 158
+ },
+ {
+  "team": "Northwestern",
+  "stadium": "Northwestern Medicine Field at Martin Stadium",
+  "espn_id": 77
+ },
+ {
+  "team": "Ohio State",
+  "stadium": "Ohio Stadium",
+  "espn_id": 194
+ },
+ {
+  "team": "Oregon",
+  "stadium": "Autzen Stadium",
+  "espn_id": 2483
+ },
+ {
+  "team": "Oregon State",
+  "stadium": "Reser Stadium",
+  "espn_id": 204
+ },
+ {
+  "team": "Penn State",
+  "stadium": "Beaver Stadium",
+  "espn_id": 213
+ },
+ {
+  "team": "Rutgers",
+  "stadium": "SHI Stadium",
+  "espn_id": 164
+ },
+ {
+  "team": "San Diego State",
+  "stadium": "Snapdragon Stadium",
+  "espn_id": 21
+ },
+ {
+  "team": "Stanford",
+  "stadium": "Stanford Stadium",
+  "espn_id": 24
+ },
+ {
+  "team": "UNLV",
+  "stadium": "Allegiant Stadium",
+  "espn_id": 2439
+ },
+ {
+  "team": "USC",
+  "stadium": "Los Angeles Memorial Coliseum",
+  "espn_id": 30
+ },
+ {
+  "team": "Utah",
+  "stadium": "Rice-Eccles Stadium",
+  "espn_id": 254
+ },
+ {
+  "team": "Washington",
+  "stadium": "Husky Stadium",
+  "espn_id": 264
+ }
+]

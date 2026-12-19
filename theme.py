@@ -430,6 +430,14 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
   font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.4);
 }}
 .box .field.neutral .tag {{ bottom: auto; top: 50%; transform: translate(-50%, -50%); font-size: 11px; }}
+/* photo-built field (tools/field_from_photo.py) in place of the CSS one, its photo credit small in the corner */
+.box .field-art {{ position: relative; margin-bottom: 12px; border-radius: 6px; overflow: hidden; line-height: 0; }}
+.box .field-art svg {{ max-width: none !important; }}
+.box .field-art .credit {{
+  position: absolute; right: 4px; bottom: 3px; max-width: 70%; padding: 1px 5px; border-radius: 3px;
+  font-size: 9px; line-height: 1.4; color: rgba(255,255,255,.85); background: rgba(0,0,0,.35);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}}
 .box .more {{ grid-column: 1 / -1; justify-self: end; font-size: 12px; font-weight: 700; }}
 .box a.more, .box a.more:hover {{ color: var(--blue) !important; text-decoration: none !important; }}
 .box a.more:hover {{ text-decoration: underline !important; }}
@@ -800,11 +808,13 @@ def _mirror_bar(label, uv, ov):
             f'<div class="t o">{fill(no)}</div><b>{escape(ov)}</b></div></div>')
 
 
-def box_score(box, opp_abbr, halves=False, href="", field=None, pregame=None):
+def box_score(box, opp_abbr, halves=False, href="", field=None, photo_field=None, pregame=None):
     """Expanded panel for a played game: line score and leaders on the left, team stats on the right.
     box is one entry of data/boxscores.json. halves labels basketball periods H1/H2 instead of 1-4.
     field, for football, is (home team logo HTML, caption, conference logo HTML or ''): a small field
     drawn above the line score, with an empty home logo for a neutral site.
+    photo_field, for an away game, is (svg markup, photo credit or '') for the host's photo-built or drawn field
+    and replaces the CSS field.
     pregame is (UCLA won, [(forecast name, percent or '')]): each forecast's pregame chance, shown on top."""
     line = box.get("line", {})
     u, o = line.get("ucla", []), line.get("opp", [])
@@ -812,7 +822,11 @@ def box_score(box, opp_abbr, halves=False, href="", field=None, pregame=None):
     heads = [(f"H{i + 1}" if halves else str(i + 1)) if i < base else ("OT" if i == base else f"{i - base + 1}OT")
              for i in range(max(len(u), len(o)))]
     left = ""
-    if field is not None:
+    if photo_field:
+        art, credit = photo_field
+        tag = f'<span class="credit" title="{escape(credit)}">{escape(credit)}</span>' if credit else ""
+        left += f'<div class="field-art">{art}{tag}</div>'
+    elif field is not None:
         home_logo, caption, conf_logo = field
         # like a real college field: the conference logo at midfield when the host has one,
         # otherwise the host's logo there, and the host's logo painted on each side
