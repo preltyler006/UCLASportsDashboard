@@ -98,9 +98,28 @@ def download_logo(tid, refresh):
     return tid, False
 
 
+# Conference logos drawn on the football field graphic, by ESPN group id. Saved as conf_<id>.png.
+CONF_LOGOS = {"5": "big_ten"}
+CONF_SMALL = "https://a.espncdn.com/combiner/i?img=/i/teamlogos/ncaa_conf/500/{name}.png&w=96&h=96"
+
+
+def download_conference_logos(refresh):
+    for gid, name in CONF_LOGOS.items():
+        dest = LOGO_DIR / f"conf_{gid}.png"
+        if dest.exists() and not refresh:
+            continue
+        try:
+            data = fetch(CONF_SMALL.format(name=name))
+            if data[:4] == b"\x89PNG":
+                dest.write_bytes(data)
+        except Exception as e:
+            print(f"warn: conference logo {name}: {e}", file=sys.stderr)
+
+
 def main():
     refresh = "--refresh" in sys.argv
     LOGO_DIR.mkdir(parents=True, exist_ok=True)
+    download_conference_logos(refresh)
     teams = collect_teams()
     if not teams:
         sys.exit("no teams found; check your network connection")

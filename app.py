@@ -2,6 +2,7 @@
 UCLA sports dashboard.  Run:  pip install -r requirements.txt  &&  streamlit run app.py
 Reads data/ucla_games.csv produced by scrapers/scrape_ucla.py.
 """
+import json
 from pathlib import Path
 from urllib.parse import quote
 
@@ -11,7 +12,6 @@ import streamlit as st
 import theme
 
 SPORT_NAMES = {"football": "Football", "mbb": "Men's Basketball", "wbb": "Women's Basketball"}
-SPORT_ICONS = {"football": "football", "mbb": "basketball", "wbb": "basketball"}
 
 # UCLA's NCAA team championships, all sports. Update after each new title.
 # Source: UCLA Newsroom, Dec 7, 2026 (men's water polo title was the 128th).
@@ -22,6 +22,7 @@ GAME_HOURS = {"football": 3.5, "mbb": 2, "wbb": 2}  # calendar event length
 LINKS = [("schedule", "All-sports schedule on uclabruins.com", "https://uclabruins.com/all-sports-schedule")]
 ESPN_LEAGUE = {"football": "college-football", "mbb": "mens-college-basketball", "wbb": "womens-college-basketball"}
 DATA = Path(__file__).parent / "data"
+CONF_LOGOS = {"5"}  # ESPN conference ids with a logo in assets/logos/conf_<id>.png (5 = Big Ten)
 UCLA_ID = "26"  # ESPN team id; its logo sits beside the opponent's on upcoming games in the strip
 TZ = "America/Los_Angeles"
 
@@ -33,6 +34,8 @@ df["date"] = pd.to_datetime(df["date"], utc=True).dt.tz_convert(TZ)
 teams = pd.read_csv(DATA / "teams.csv", dtype=str).fillna("")
 ABBR = dict(zip(teams["team_id"], teams["abbreviation"]))
 
+box_file = DATA / "boxscores.json"  # written by scrapers/scrape_boxscores.py, keyed by event_id
+BOXES = json.loads(box_file.read_text()) if box_file.exists() else {}
 news_file = DATA / "news.csv"  # written by scrapers/scrape_news.py
 news = (pd.read_csv(news_file, dtype=str).fillna("") if news_file.exists()
         else pd.DataFrame(columns=["sport", "published", "title", "link"]))
@@ -125,22 +128,18 @@ sdf = df[df["season"] == season]
 st.markdown(theme.hero(season, SPORT_NAMES.values(), titles=NCAA_TEAM_TITLES), unsafe_allow_html=True)
 
 
-def season_summary(g):
-    """Record, win pct, current streak, last five results and games played for one sport-season."""
-    done = g[g["result"] != ""].sort_values("date")["result"].tolist()
-    w, l, t = done.count("W"), done.count("L"), done.count("T")
-    record = f"{w}-{l}" + (f"-{t}" if t else "")
-    pct = f"{(w + t / 2) / len(done):.3f}".lstrip("0") if done else ""  # ties count half, as in win_pct()
-    streak = ""
-    if done:
-        n = len(done) - next((i for i, r in enumerate(reversed(done)) if r != done[-1]), len(done))
-        streak = f"{done[-1]}{len(done) - n}"
-    return dict(record=record, pct=pct, streak=streak, last5=done[-5:], played=len(done), total=len(g))
+def box_html(r):
+    """Expandable box score for a played game, or '' when the box score scraper has none for it."""
+    box = BOXES.get(r["event_id"])
+    if not box:
+        return ""
+    field = None
+    if r["sport"] == "football":  # whose turf: UCLA's at home, the opponent's away, nobody's at a neutral site
+        conf = theme.team_logo(f'conf_{box["home_group"]}', "Conference") if box.get("home_group") in CONF_LOGOS else ""
+        field = {"Home": (theme.team_logo(UCLA_ID, "UCLA"), "UCLA home field", conf),
+                 "Away": (logo(r), f"{short_name(r)} home field", conf)}.get(r["site"], ("", "Neutral site", ""))
+    return theme.box_score(box, short_name(r), halves=r["sport"] == "mbb", href=espn_url(r), field=field)
 
-
-cards = "".join(theme.record_card(name, icon=SPORT_ICONS[key], **season_summary(sdf[sdf["sport"] == key]))
-                for key, name in SPORT_NAMES.items())
-st.markdown(f'<div class="records">{cards}</div>', unsafe_allow_html=True)
 
 def results_html(played, label_all):
     """Played games, newest first, so postseason games lead and the regular season follows."""
@@ -158,26 +157,34 @@ def results_html(played, label_all):
             out.append(theme.game_row(
                 r["date"].strftime("%a"), r["date"].strftime("%b %-d"), r["site"], r["opponent"], "",
                 r["opp_record"], r["result"], f'{r["ucla_score"]}-{r["opp_score"]}', logo=logo(r),
-                href=espn_url(r)))
+                href=espn_url(r), detail=box_html(r)))
     return out
 
 
+def record(results):
+    """W-L, with ties added only when there are any, e.g. 10-3 or 6-5-1."""
+    w, l, t = results.count("W"), results.count("L"), results.count("T")
+    return f"{w}-{l}" + (f"-{t}" if t else "")
+
+
 def season_html(g):
-    """Scoring averages, home/away/neutral records and the margin chart for one sport-season."""
+    """Record, streak, scoring averages, home/away/neutral records and the margin chart for one sport-season."""
     g = g.sort_values("date")
     done = g[g["result"] != ""]
     pts, opp = done["ucla_score"].astype(int), done["opp_score"].astype(int)
-    stats = []
-    if not done.empty:
+    results = done["result"].tolist()
+    stats, splits = [], []
+    if results:
         margin = (pts - opp).mean()
-        stats = [("PPG", f"{pts.mean():.1f}", False),
+        stats = [("Record", record(results), False),
+                 ("PPG", f"{pts.mean():.1f}", False),
                  ("Opp PPG", f"{opp.mean():.1f}", False),
-                 ("Avg margin", f"{margin:+.1f}".replace("-", "−"), margin > 0)]
-    splits = []
-    for site in ("Home", "Away", "Neutral"):
-        if (g["site"] == site).any():
-            r = done[done["site"] == site]["result"].tolist()
-            splits.append((site, f'{r.count("W")}-{r.count("L")}' + (f'-{r.count("T")}' if "T" in r else "")))
+                 ('<span class="opt">Avg </span>Margin', f"{margin:+.1f}".replace("-", "\u2212"), margin > 0)]
+        # current streak: the last result and how many games in a row it has held
+        run = next((i for i, r in enumerate(reversed(results)) if r != results[-1]), len(results))
+        splits = [("Streak", f"{results[-1]}{run}", results[-1])]
+        splits += [(site, record(done[done["site"] == site]["result"].tolist()), "")
+                   for site in ("Home", "Away", "Neutral")]
     bars = []
     for _, r in g.iterrows():
         when = r["date"].strftime("%b %-d")
@@ -186,19 +193,17 @@ def season_html(g):
             title = f'{when} {prefix(r)} {r["opponent"]}: {r["result"]} {r["ucla_score"]}-{r["opp_score"]}'
         else:
             m, title = None, f'{when} {prefix(r)} {r["opponent"]} (upcoming)'
-        bars.append(dict(margin=m, result=r["result"], title=title, href=espn_url(r)))
-    note, avg = "", None
-    if not done.empty:
-        avg = float((pts - opp).mean())
-        d = done.assign(m=pts - opp)
-        best, worst = d.loc[d["m"].idxmax()], d.loc[d["m"].idxmin()]
-        parts = []
-        if best["m"] > 0:
-            parts.append(f'Best <b>+{best["m"]}</b> vs {short_name(best)}')
-        if worst["m"] < 0:
-            parts.append(f'Worst <b>−{-worst["m"]}</b> vs {short_name(worst)}')
-        note = " · ".join(parts)
-    return theme.season_panel(stats, splits, bars, note=note,
+        bars.append(dict(margin=m, result=r["result"], title=title, href=espn_url(r), short=short_name(r), day=when))
+    avg = float((pts - opp).mean()) if not done.empty else None
+    # Name the opponent and date on the biggest win and the worst loss.
+    played = [b for b in bars if b["margin"] is not None]
+    if played:
+        hi, lo = max(played, key=lambda b: b["margin"]), min(played, key=lambda b: b["margin"])
+        if hi["margin"] > 0:
+            hi["label"], hi["sub"] = hi["short"], hi["day"]
+        if lo["margin"] < 0:
+            lo["label"], lo["sub"] = lo["short"], lo["day"]
+    return theme.season_panel(stats, splits, bars,
                               first=g["date"].iloc[0].strftime("%b %-d"), last=g["date"].iloc[-1].strftime("%b %-d"),
                               avg=avg)
 
