@@ -33,6 +33,9 @@ df["date"] = pd.to_datetime(df["date"], utc=True).dt.tz_convert(TZ)
 teams = pd.read_csv(DATA / "teams.csv", dtype=str).fillna("")
 ABBR = dict(zip(teams["team_id"], teams["abbreviation"]))
 
+news_file = DATA / "news.csv"  # written by scrapers/scrape_news.py
+news = (pd.read_csv(news_file, dtype=str).fillna("") if news_file.exists()
+        else pd.DataFrame(columns=["sport", "published", "title", "link"]))
 seasons = sorted(df["season"].unique(), reverse=True)
 played_all = df[df["result"] != ""].sort_values("date")
 upcoming_all = df[df["result"] == ""].sort_values("date")
@@ -159,6 +162,47 @@ def results_html(played, label_all):
     return out
 
 
+def season_html(g):
+    """Scoring averages, home/away/neutral records and the margin chart for one sport-season."""
+    g = g.sort_values("date")
+    done = g[g["result"] != ""]
+    pts, opp = done["ucla_score"].astype(int), done["opp_score"].astype(int)
+    stats = []
+    if not done.empty:
+        margin = (pts - opp).mean()
+        stats = [("PPG", f"{pts.mean():.1f}", False),
+                 ("Opp PPG", f"{opp.mean():.1f}", False),
+                 ("Avg margin", f"{margin:+.1f}".replace("-", "−"), margin > 0)]
+    splits = []
+    for site in ("Home", "Away", "Neutral"):
+        if (g["site"] == site).any():
+            r = done[done["site"] == site]["result"].tolist()
+            splits.append((site, f'{r.count("W")}-{r.count("L")}' + (f'-{r.count("T")}' if "T" in r else "")))
+    bars = []
+    for _, r in g.iterrows():
+        when = r["date"].strftime("%b %-d")
+        if r["result"]:
+            m = int(r["ucla_score"]) - int(r["opp_score"])
+            title = f'{when} {prefix(r)} {r["opponent"]}: {r["result"]} {r["ucla_score"]}-{r["opp_score"]}'
+        else:
+            m, title = None, f'{when} {prefix(r)} {r["opponent"]} (upcoming)'
+        bars.append(dict(margin=m, result=r["result"], title=title, href=espn_url(r)))
+    note, avg = "", None
+    if not done.empty:
+        avg = float((pts - opp).mean())
+        d = done.assign(m=pts - opp)
+        best, worst = d.loc[d["m"].idxmax()], d.loc[d["m"].idxmin()]
+        parts = []
+        if best["m"] > 0:
+            parts.append(f'Best <b>+{best["m"]}</b> vs {short_name(best)}')
+        if worst["m"] < 0:
+            parts.append(f'Worst <b>−{-worst["m"]}</b> vs {short_name(worst)}')
+        note = " · ".join(parts)
+    return theme.season_panel(stats, splits, bars, note=note,
+                              first=g["date"].iloc[0].strftime("%b %-d"), last=g["date"].iloc[-1].strftime("%b %-d"),
+                              avg=avg)
+
+
 tabs = st.tabs(list(SPORT_NAMES.values()))
 for tab, (key, name) in zip(tabs, SPORT_NAMES.items()):
     with tab:
@@ -178,15 +222,22 @@ for tab, (key, name) in zip(tabs, SPORT_NAMES.items()):
             days = (n["date"].normalize() - pd.Timestamp.now(tz="America/Los_Angeles").normalize()).days
             countdown = "Today" if days <= 0 else "Tomorrow" if days == 1 else f"In {days} days"
             main.append(theme.next_game(when, n["site"], n["opponent"], n["opp_record"], countdown, logo=logo(n),
-                                        href=espn_url(n)))
+                                        href=espn_url(n), win_prob=n.get("win_prob", "")))
             later = [theme.upcoming_row(r["date"].strftime("%a"), r["date"].strftime("%b %-d"),
-                                        r["site"], r["opponent"], logo=logo(r), href=espn_url(r))
+                                        r["site"], r["opponent"], logo=logo(r), href=espn_url(r),
+                                        win_prob=r.get("win_prob", ""))
                      for _, r in upcoming.iloc[1:].iterrows()]
             side = theme.upcoming_list(later) if later else ""
+        # Headlines are today's news, so they only go with the current season.
+        if season == seasons[0]:
+            items = [(pd.Timestamp(r["published"]).tz_convert(TZ).strftime("%b %-d"), r["title"], r["link"])
+                     for _, r in news[news["sport"] == key].head(5).iterrows()]
+            side += theme.news_list(items) if items else ""
         main += results_html(played, label_all=not upcoming.empty)
-        st.markdown(theme.tab_layout("".join(main), side), unsafe_allow_html=True)
+        st.markdown(season_html(g) + theme.tab_layout("".join(main), side), unsafe_allow_html=True)
 
 st.markdown('<div class="source">Data: ESPN public API. Opponent records are each team\'s overall record '
-            'for that season (to date, for a season in progress).<br>'
+            'for that season (to date, for a season in progress). Win chances are ESPN\'s pregame matchup '
+            'predictor (FPI for football, BPI for basketball) as of the last update.<br>'
             'Unofficial fan project. Not affiliated with, endorsed by, or sponsored by UCLA or UCLA Athletics.</div>',
             unsafe_allow_html=True)

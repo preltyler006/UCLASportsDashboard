@@ -8,6 +8,7 @@ Records, schedules and opponent records for UCLA varsity football, men's basketb
 pip install -r requirements.txt
 python scrapers/scrape_ucla.py     # writes data/ucla_games.csv (last 4 academic years)
 python scrapers/scrape_logos.py    # writes data/teams.csv and assets/logos/<team_id>.png
+python scrapers/scrape_news.py     # writes data/news.csv (latest headlines)
 streamlit run app.py
 ```
 
@@ -23,10 +24,12 @@ theme.py            all CSS, fonts, icons and HTML helpers for the page
 scrapers/
   scrape_ucla.py    UCLA schedules, scores and opponent records from ESPN
   scrape_logos.py   team reference table and opponent logos from ESPN
+  scrape_news.py    latest headlines per sport from the uclabruins.com RSS feeds
 data/
   ucla_games.csv    one row per game (committed snapshot)
   last_updated.txt  when scrape_ucla.py last ran (shown as "Updated" on the page)
   teams.csv         team_id, name, abbreviation, logo_file
+  news.csv          sport, published, title, link (headlines only)
 assets/
   fonts/            Inter and Barlow Condensed (OFL, licenses alongside)
   logos/            one 96x96 PNG per team, named by ESPN team id
@@ -34,9 +37,10 @@ assets/
 
 ## How it works
 
-- `scrapers/scrape_ucla.py` pulls UCLA's schedule (regular + postseason) from ESPN's public JSON API, then each opponent's overall record for that season. Standard library only.
+- `scrapers/scrape_ucla.py` pulls UCLA's schedule (regular + postseason) from ESPN's public JSON API, then each opponent's overall record for that season and, for games not yet played, ESPN's pregame win probability for UCLA (its FPI and BPI matchup predictor). Standard library only.
+- `scrapers/scrape_news.py` reads the per-sport RSS feeds on uclabruins.com and keeps the latest eight articles per sport. It stores only the headline, date and link, and the page links out to the full story.
 - `scrapers/scrape_logos.py` builds `data/teams.csv`, a reference table of every Division I team (football and basketball) plus every opponent in `data/ucla_games.csv`. Each logo is stored once as `assets/logos/<team_id>.png`, and game rows find it by `opponent_id`.
-- `app.py` renders the page with HTML and CSS from `theme.py`, in UCLA's brand colors with self-hosted fonts. Games are listed newest first. The top strip shows each sport's latest result and next game, and the calendar icon downloads every upcoming game as an `.ics` file. The opponent record cell is tinted from red (0.000) through yellow (.500) to green (1.000) by winning percentage; set `STRONGER_IS_GREEN = False` in `theme.py` to flip it.
+- `app.py` renders the page with HTML and CSS from `theme.py`, in UCLA's brand colors with self-hosted fonts. Each sport tab opens with a season panel (points per game, points allowed, average margin, home, away and neutral records, and a bar chart of the margin in every game), then the next game with its win probability, then results newest first. A side column lists later games and, for the current season, the latest headlines. The top strip shows each sport's latest result and next game, and the calendar icon downloads every upcoming game as an `.ics` file. The opponent record cell is tinted from red (0.000) through yellow (.500) to green (1.000) by winning percentage; set `STRONGER_IS_GREEN = False` in `theme.py` to flip it.
 
 Unofficial fan project. Not affiliated with, endorsed by, or sponsored by UCLA or UCLA Athletics. Data comes from ESPN's public API.
 

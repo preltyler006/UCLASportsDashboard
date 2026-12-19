@@ -6,6 +6,7 @@ flat surfaces, hairline borders, a short gold accent bar, and color-only
 hover transitions of about 0.2s.
 """
 import base64
+import math
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
@@ -333,6 +334,54 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 .tab-layout .main {{ min-width: 0; }}
 .tab-layout .upcoming-col {{ position: sticky; top: 16px; min-width: 0; }}
 
+/* season panel: scoring stats, home/away splits and a margin-by-game chart, above each tab's games */
+.season {{
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin: 20px 0 4px;
+  border: 1px solid var(--line); border-radius: 6px; background: #fff;
+}}
+.season > div {{ padding: 18px 22px; min-width: 0; }}
+.season > div + div {{ border-left: 1px solid var(--line); }}
+/* stats pinned to the top (level with the chart title), records to the bottom (level with the chart's dates) */
+.season > div:first-child {{ display: grid; grid-template-rows: 1fr auto 1fr; align-items: center; padding-top: 0; padding-bottom: 0; }}
+.season .rule {{ border-top: 1px solid var(--line); }}
+.season .k {{ font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }}
+/* two rows of three equal boxes, each centered; the top and bottom halves center themselves separately */
+.season .stats, .season .splits {{ display: grid; grid-template-columns: repeat(3, 1fr); padding: 16px 0; text-align: center; }}
+.season .stats > div + div, .season .splits > div + div {{ border-left: 1px solid var(--line); }}
+.season .stats > div, .season .splits > div {{ padding: 0 8px; min-width: 0; }}
+.season .stat .v {{ font-family: var(--display) !important; font-size: 34px; font-weight: 700; line-height: 1.05; color: var(--navy); }}
+.season .stat .v.pos {{ color: var(--blue); }}
+.season .splits .v {{ font-family: var(--display) !important; font-size: 22px; font-weight: 700; line-height: 1.1; color: var(--navy); }}
+.season .chart-head {{ display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }}
+.season .note {{ font-size: 12px; color: var(--muted); }}
+.season .note b {{ color: var(--navy); }}
+/* each game is a column: wins grow up from the center line, losses hang below it */
+.plot {{ display: flex; gap: 6px; margin-top: 16px; padding: 5px 0; }}
+/* y axis: biggest win at the top, 0 at the center line, biggest loss at the bottom */
+.yaxis {{
+  position: relative; width: 30px; flex: none; border-right: 1px solid #C8C8C8;
+  font-size: 10px; font-weight: 600; color: #A3A3A3; font-variant-numeric: tabular-nums;
+}}
+.yaxis span {{ position: absolute; right: 8px; transform: translateY(-50%); line-height: 1; white-space: nowrap; }}
+.yaxis span::after {{ content: ""; position: absolute; right: -8px; top: 50%; width: 5px; border-top: 1px solid #C8C8C8; }}
+.margins {{ flex: 1; min-width: 0; display: flex; gap: 3px; height: 104px; position: relative; }}
+.margins::before {{ content: ""; position: absolute; left: 0; right: 0; top: var(--axis, 50%); border-top: 1px solid var(--line); }}
+.margins .g {{ flex: 1 1 0; min-width: 2px; display: flex; flex-direction: column; position: relative; }}
+.margins .g > i {{ display: flex; min-height: 0; }}
+.margins .g > i:first-child {{ flex: var(--up, 1) 1 0; align-items: flex-end; }}
+.margins .g > i:last-child {{ flex: var(--down, 1) 1 0; align-items: flex-start; }}
+.margins .g b {{ display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--blue); transition: background-color .2s ease; }}
+.margins .g.L b {{ border-radius: 0 0 3px 3px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--blue); }}
+.margins .g.T b {{ background: var(--sky); height: 3px !important; }}
+.margins .g.U::after {{ content: ""; position: absolute; left: 50%; top: var(--axis, 50%); width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--sky); }}
+.margins a.g:hover b {{ background: var(--deep); }}
+.margins a.g.L:hover b {{ background: var(--mist); }}
+.margins a.g:focus-visible {{ outline: 2px dotted var(--blue); outline-offset: 2px; }}
+.chart-foot {{ display: flex; justify-content: space-between; margin: 2px 0 0 36px; font-size: 11px; color: #A3A3A3; }}
+/* season average margin: a dashed gold line across the bars */
+.margins .avg {{ position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--gold); pointer-events: none; z-index: 1; }}
+.margins .avg span {{ position: absolute; right: 0; bottom: 3px; font-size: 10px; font-weight: 700; color: #B08F00; background: rgba(255,255,255,.85); padding: 0 3px; border-radius: 3px; white-space: nowrap; }}
+
 /* featured next game */
 .next {{
   /* same last two columns as .game rows, so the record and countdown line up with the results below */
@@ -345,6 +394,13 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 .next .k {{ font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--blue); }}
 .next .opp {{ font-family: var(--display) !important; font-size: 30px; font-weight: 700; line-height: 1.1; }}
 .next .when {{ font-size: 14px; color: var(--muted); margin-top: 2px; }}
+/* ESPN win probability: a thin meter and the percentage */
+.wp {{ margin-top: 10px; }}
+.wp .lbl {{ font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }}
+.wp .row {{ display: flex; align-items: center; gap: 10px; margin-top: 3px; }}
+.wp .meter {{ width: 120px; height: 6px; border-radius: 3px; background: var(--mist); overflow: hidden; flex: none; }}
+.wp .meter > div {{ height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--blue), var(--sky)); }}
+.wp b {{ font-family: var(--display) !important; font-size: 18px; font-weight: 700; color: var(--blue); letter-spacing: .01em; }}
 .next .rec, .next .count {{ padding: 14px 16px; display: flex; flex-direction: column; justify-content: center; border-left: 1px solid var(--line); }}
 .next .k2 {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }}
 .next .rec .v {{ font-size: 16px; font-weight: 700; }}
@@ -354,6 +410,17 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 .up-head {{ display: flex; justify-content: space-between; align-items: baseline; margin: 28px 0 8px; }}
 .up-head .n {{ font-size: 12px; color: var(--muted); }}
 .up-list {{ border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }}
+/* latest headlines, under the upcoming list */
+.news {{ display: block; padding: 10px 12px; border-left: 4px solid var(--mist); transition: background-color .2s ease, border-color .2s ease; }}
+.news + .news {{ border-top: 1px solid var(--line); }}
+.news:hover {{ background: var(--mist); border-left-color: var(--blue); }}
+.news .d {{ font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }}
+.news .t {{
+  font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--navy); margin-top: 2px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}}
+a.news, a.news:hover {{ color: var(--navy) !important; text-decoration: none !important; }}
+a.news:focus-visible {{ outline: 2px dotted var(--blue); outline-offset: -2px; }}
 .up {{
   display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px;
   padding: 9px 12px 9px 10px; border-left: 4px solid var(--blue); transition: background-color .2s ease;
@@ -368,27 +435,38 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 .up .o {{ display: flex; align-items: center; gap: 8px; min-width: 0; }}
 .up .o .team-logo {{ width: 22px; height: 22px; }}
 .up .o span {{ font-family: var(--display) !important; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.up .s {{ font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }}
+.up .s {{ font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); text-align: right; line-height: 1.2; }}
+.up .s b {{ display: block; font-family: var(--display) !important; font-size: 15px; letter-spacing: .01em; color: var(--blue); }}
 
 .source {{ margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }}
 
 @media (max-width: 760px) {{
-  .records {{ grid-template-columns: 1fr; }}
+  [data-testid="stElementContainer"]:has(.records) {{ display: none; }}
   .hero .title {{ font-size: 48px; }}
-  .hero-in {{ flex-direction: column; align-items: flex-start; gap: 24px; }}
-  .titles {{ text-align: left; width: 100%; padding-top: 20px; border-top: 1px solid rgba(255,255,255,.25); }}
-  .titles .icon {{ width: 28px; height: 28px; }}
-  .titles .num, .titles .num.counting::after {{ font-size: 72px; }}
+  .hero-in {{ align-items: center; gap: 32px; }}
+  .titles {{ max-width: 150px; padding-right: 14px; text-align: center; }}
+  .titles .more {{ justify-content: center; }}
+  .titles .icon {{ width: 24px; height: 24px; }}
+  .titles .num, .titles .num.counting::after {{ font-size: 64px; }}
   .titles .num.counting {{ font-size: 0; }}
-  .titles .more {{ justify-content: flex-start; font-size: 18px; }}
+  .titles .lbl {{ font-size: 11px; letter-spacing: .1em; line-height: 1.35; }}
+  .titles .more {{ font-size: 15px; }}
+  .titles .more::before {{ width: 18px; }}
   .hero .sub {{ flex-direction: column; align-items: flex-start; gap: 2px; font-size: 20px; }}
   .hero .sub .dot {{ display: none; }}
   .st-key-nav [data-testid="stHorizontalBlock"] {{ gap: 0; }}
+  .st-key-nav [data-testid="stColumn"]:nth-child(-n+2) {{ flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; }}
+  .st-key-nav [data-testid="stColumn"]:nth-child(3) {{ flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; }}
   .brand {{ height: 76px; }}
   .game {{ grid-template-columns: 24px 1fr 128px; }}
   .game .res {{ padding: 14px 12px; gap: 8px; }}
   .score {{ font-size: 22px; }}
   .tab-layout {{ grid-template-columns: minmax(0, 1fr); gap: 0; }}
+  .season {{ grid-template-columns: minmax(0, 1fr); }}
+  .season > div + div {{ border-left: 0; border-top: 1px solid var(--line); }}
+  .season > div {{ padding: 16px; }}
+  .season > div:first-child {{ padding: 0 16px; }}
+  .season .stat .v {{ font-size: 28px; }}
   .tab-layout .upcoming-col {{ position: static; }}
   .next {{ grid-template-columns: 24px minmax(0, 1fr) 128px; }}
   .next .count {{ padding: 14px 12px; }}
@@ -396,6 +474,8 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
   .next .body {{ padding: 14px 16px; gap: 14px; }}
   .next .team-logo {{ width: 44px; height: 44px; }}
   .next .opp {{ font-size: 24px; }}
+  .wp .meter {{ width: 56px; }}
+  .wp {{ margin-top: 8px; }}
   .game .rec {{ display: none; }}
   .game .when {{ display: none; }}
 }}
@@ -408,7 +488,14 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 /* Streamlit stacks columns below 640px: center the logo, season menu and icons once they sit on separate rows.
    Each element's stElementContainer shrinks to fit, so center those wrappers inside the column. */
 @media (max-width: 640px) {{
-  .brand {{ justify-content: center; }}
+  /* logo and season menu share the first row, the icons sit centered below */
+  .st-key-nav [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; justify-content: center; column-gap: 16px; min-height: 0; padding-top: 12px; }}
+  .st-key-nav [data-testid="stColumn"]:nth-child(3) {{ flex: 1 0 100% !important; }}
+  .st-key-nav .brand {{ height: auto; min-width: 0; }}
+  .st-key-nav .brand img {{ height: 38px; }}
+  .st-key-season {{ width: 190px !important; }}
+  .st-key-season div[role="group"] {{ padding-left: 14px; }}
+  .st-key-season input[role="combobox"] {{ font-size: 13px; }}
   .st-key-nav [data-testid="stVerticalBlock"] {{ align-items: center; }}
   .navtools {{ justify-content: center; padding-bottom: 6px; }}
   .ticker {{ height: 58px; }}
@@ -417,12 +504,31 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 /* small phones */
 @media (max-width: 440px) {{
   .ticker .upd {{ display: none; }}
+  .season .stats .k, .season .splits .k {{ font-size: 10px; letter-spacing: .06em; white-space: nowrap; }}
+  .season .stats > div, .season .splits > div {{ padding: 0 4px; }}
   [data-testid="stTabs"] [role="tablist"] {{ gap: 12px; }}
   [data-testid="stTab"] {{ padding: 12px 0; }}
   [data-testid="stTab"]:hover {{ background: transparent; }}
   [data-testid="stTab"] p {{ font-size: 13px; }}
 }}
 @media (max-width: 360px) {{
+  .st-key-nav [data-testid="stHorizontalBlock"] {{ column-gap: 10px; }}
+  .st-key-nav .brand img {{ height: 30px; }}
+  .st-key-season {{ width: 178px !important; }}
+  .st-key-season div[role="group"] {{ padding-left: 10px; }}
+  .st-key-season input[role="combobox"] {{ font-size: 12px; letter-spacing: .02em; }}
+  .next {{ grid-template-columns: 20px minmax(0, 1fr) 100px; }}
+  .next .body {{ padding: 12px; gap: 10px; }}
+  .next .team-logo {{ width: 34px; height: 34px; }}
+  .next .count {{ padding: 12px 10px; }}
+  .hero .eyebrow {{ font-size: 10px; letter-spacing: .12em; white-space: nowrap; }}
+  .hero .title {{ font-size: 40px; }}
+  .hero .sub {{ font-size: 16px; }}
+  .hero-in {{ gap: 20px; }}
+  .titles {{ max-width: 120px; padding-right: 8px; }}
+  .titles .num, .titles .num.counting::after {{ font-size: 50px; }}
+  .titles .lbl {{ font-size: 10px; }}
+  .titles .more {{ font-size: 13px; }}
   [data-testid="stTabs"] [role="tablist"] {{ gap: 6px; }}
   [data-testid="stTab"] p {{ font-size: 11px; }}
 }}
@@ -582,9 +688,18 @@ SITES = {"Home": ("home", "Home"), "Away": ("away", "Away")}
 SITE_SHORT = {"Home": "vs", "Away": "at"}
 
 
-def next_game(when, site, opponent, opp_record, countdown, logo="", href=""):
+def win_meter(prob):
+    """ESPN's pregame win probability for UCLA (0-100) as a small meter, or '' if there is none."""
+    if prob in ("", None):
+        return ""
+    p = float(prob)
+    return (f'<div class="wp" title="ESPN matchup predictor (FPI / BPI)"><div class="lbl">ESPN win probability</div>'
+            f'<div class="row"><div class="meter"><div style="width:{p:.1f}%"></div></div><b>{p:.1f}%</b></div></div>')
+
+
+def next_game(when, site, opponent, opp_record, countdown, logo="", href="", win_prob=""):
     """Featured card for the next unplayed game. when is a preformatted date and time,
-    countdown a short phrase such as 'In 3 days'."""
+    countdown a short phrase such as 'In 3 days'. win_prob is ESPN's percentage for UCLA, if known."""
     cls, label = SITES.get(site, ("neutral", "Neutral"))
     rec = escape(opp_record) if opp_record else "—"
     color = record_color(opp_record)
@@ -592,18 +707,20 @@ def next_game(when, site, opponent, opp_record, countdown, logo="", href=""):
     return _box("next", f'<div class="side {cls}">{label}</div>'
                 f'<div class="body">{logo}<div><div class="k">Next game</div>'
                 f'<div class="opp">{SITE_SHORT.get(site, "vs")} {escape(opponent)}</div>'
-                f'<div class="when">{escape(when)}</div></div></div>'
+                f'<div class="when">{escape(when)}</div>{win_meter(win_prob)}</div></div>'
                 f'<div class="rec"{rec_style}><div class="k2">Opp. record</div><div class="v">{rec}</div></div>'
                 f'<div class="count"><div class="k2">Game day</div><div class="v">{escape(countdown)}</div></div>',
                 href, opponent)
 
 
-def upcoming_row(dow, day, site, opponent, logo="", href=""):
-    """One compact row in the upcoming list. The left border color marks home, away or neutral."""
+def upcoming_row(dow, day, site, opponent, logo="", href="", win_prob=""):
+    """One compact row in the upcoming list. The left border color marks home, away or neutral;
+    win_prob, if known, shows under the site as UCLA's chance of winning."""
     cls = SITES.get(site, ("neutral", ""))[0]
     short = {"Home": "Home", "Away": "Away"}.get(site, "Neut.")
     return _box(f"up {cls}", f'<div class="d"><div class="dow">{escape(dow)}</div><div class="day">{escape(day)}</div></div>'
-                f'<div class="o">{logo}<span>{escape(opponent)}</span></div><div class="s">{short}</div>', href, opponent)
+                f'<div class="o">{logo}<span>{escape(opponent)}</span></div>'
+                f'<div class="s">{short}{f"<b>{float(win_prob):.1f}%</b>" if win_prob not in ("", None) else ""}</div>', href, opponent)
 
 
 def upcoming_list(rows):
@@ -614,11 +731,61 @@ def upcoming_list(rows):
             f'<div class="up-list">{"".join(rows)}</div>')
 
 
+def news_list(items):
+    """Latest headlines as links out to uclabruins.com. items: (date label, title, link) tuples."""
+    rows = "".join(f'<a class="news" href="{escape(link)}" target="_blank" rel="noopener" title="{escape(title)} (uclabruins.com)">'
+                   f'<div class="d">{escape(day)}</div><div class="t">{escape(title)}</div></a>' for day, title, link in items)
+    return (f'<div class="up-head"><div class="section-label" style="margin:0">Latest news</div>'
+            f'<div class="n">uclabruins.com</div></div><div class="up-list">{rows}</div>')
+
+
 def tab_layout(main, side=""):
     """Results column, plus the upcoming column when there is one."""
     if not side:
         return f'<div class="tab-layout solo"><div class="main">{main}</div></div>'
     return f'<div class="tab-layout"><div class="main">{main}</div><aside class="upcoming-col">{side}</aside></div>'
+
+
+def season_panel(stats, splits, bars, note="", first="", last="", avg=None):
+    """Season summary above a tab's games.
+    stats: (label, value, positive) tuples. splits: (label, record) tuples.
+    bars: one dict per game in date order with margin (int, None if unplayed), result, title and href.
+    note: short HTML caption beside the chart title; first/last label the chart's ends.
+    avg, if given, draws the season's average margin as a dashed line."""
+    tiles = "".join(f'<div class="stat"><div class="k">{escape(k)}</div><div class="v{" pos" if pos else ""}">{escape(v)}</div></div>'
+                    for k, v, pos in stats)
+    chips = "".join(f'<div><div class="k">{escape(k)}</div><div class="v">{escape(v)}</div></div>' for k, v in splits)
+    # Wins and losses share one scale. The tick step is a multiple of 10 that splits the bigger side
+    # into at most three parts, and each side's axis runs to the first tick at or past its biggest margin.
+    played = [b["margin"] for b in bars if b["margin"] is not None]
+    hi, lo = max([m for m in played if m > 0], default=0), max([-m for m in played if m < 0], default=0)
+    step = 10 * max(1, math.ceil(max(hi, lo) / 30))
+    up, down = step * math.ceil(hi / step), step * math.ceil(lo / step)
+    if not up + down:
+        up = step
+    axis = 100 * up / (up + down)
+    split = f"--up:{up};--down:{down};--axis:{axis:.1f}%"
+    ticks = "".join(f'<span style="top:{100 * (up - v) / (up + down):.1f}%">{"+" if v > 0 else "\u2212" if v < 0 else ""}{abs(v)}</span>'
+                    for v in range(up, -down - 1, -step))
+    cols = []
+    for b in bars:
+        m, res = b["margin"], b["result"] or "U"
+        h = f"{max(4, round(100 * abs(m) / (up if m > 0 else down or 1)))}%" if m is not None else "0"
+        bar = f'<b style="height:{h}"></b>' if m is not None else ""
+        top_bar, low_bar = (bar, "") if res in ("W", "T") else ("", bar)
+        tag, attrs = ("a", f' href="{escape(b["href"])}" target="_blank" rel="noopener"') if b.get("href") else ("div", "")
+        cols.append(f'<{tag} class="g {res}" title="{escape(b["title"])}"{attrs}><i>{top_bar}</i><i>{low_bar}</i></{tag}>')
+    avg_line = ""
+    if avg is not None:
+        sign = "+" if avg > 0 else "\u2212" if avg < 0 else ""
+        avg_line = (f'<div class="avg" style="top:{100 * (up - avg) / (up + down):.1f}%">'
+                    f'<span>Avg {sign}{abs(avg):.1f}</span></div>')
+    foot = f'<div class="chart-foot"><span>{escape(first)}</span><span>{escape(last)}</span></div>' if first or last else ""
+    return (f'<div class="season"><div><div class="stats">{tiles}</div><div class="rule"></div><div class="splits">{chips}</div></div>'
+            f'<div><div class="chart-head"><div class="k">Margin by game</div><div class="note">{note}</div></div>'
+            f'<div class="plot"><div class="yaxis" aria-hidden="true">{ticks}</div>'
+            f'<div class="margins" style="{split}" role="img" aria-label="Point margin of each game this season">{avg_line}{"".join(cols)}</div></div>'
+            f'{foot}</div></div>')
 
 
 def ticker_card(sport, status, logo, opp_short, prefix, result="", score="", when="", title="", href="",

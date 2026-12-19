@@ -28,6 +28,8 @@ SPORTS = {
 }
 SITE = "https://site.api.espn.com/apis/site/v2/sports/{s}/{l}/teams/{t}/schedule?season={y}&seasontype={st}"
 CORE = "https://sports.core.api.espn.com/v2/sports/{s}/leagues/{l}/seasons/{y}/types/{st}/teams/{t}/record"
+# ESPN's matchup predictor (FPI for football, BPI for basketball), published for upcoming games
+PREDICTOR = "https://sports.core.api.espn.com/v2/sports/{s}/leagues/{l}/events/{e}/competitions/{e}/predictor"
 
 
 def get_json(url):
@@ -58,6 +60,20 @@ def opponent_record(sport, league, espn_season, team_id):
             continue
     _rec_cache[key] = rec
     return rec
+
+
+def win_probability(sport, league, event_id):
+    """UCLA's pregame chance of winning, in percent to one decimal, from ESPN's predictor. None if ESPN has none yet."""
+    try:
+        j = get_json(PREDICTOR.format(s=sport, l=league, e=event_id))
+    except Exception:
+        return None
+    for side in ("homeTeam", "awayTeam"):
+        t = j.get(side, {})
+        if t.get("team", {}).get("$ref", "").split("?")[0].endswith(f"/teams/{UCLA_ID}"):
+            v = next((s.get("value") for s in t.get("statistics", []) if s.get("name") == "gameProjection"), None)
+            return round(v, 1) if v is not None else None
+    return None
 
 
 def score(c):
@@ -123,6 +139,8 @@ def main():
     def add_record(r):
         sport, league = SPORTS[r["sport"]]
         r["opp_record"] = opponent_record(sport, league, r.pop("_espn_season"), r["opponent_id"]) or ""
+        p = None if r["result"] else win_probability(sport, league, r["event_id"])
+        r["win_prob"] = "" if p is None else p
         return r
 
     with ThreadPoolExecutor(max_workers=8) as ex:
@@ -130,7 +148,7 @@ def main():
 
     out = Path(__file__).resolve().parent.parent / "data" / "ucla_games.csv"
     fields = ["sport", "season", "event_id", "date", "type", "opponent", "opponent_id", "site",
-              "ucla_score", "opp_score", "result", "opp_record"]
+              "ucla_score", "opp_score", "result", "opp_record", "win_prob"]
     with out.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
