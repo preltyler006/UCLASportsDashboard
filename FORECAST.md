@@ -64,13 +64,13 @@ $$
 
 ## Step 5: update after the game
 
-Score the result as $S = 1$ for a UCLA win, $0$ for a loss and $\tfrac12$ for a tie. UCLA's rating moves in proportion to the surprise:
+Score the result as $S = 1$ for a UCLA win, $0$ for a loss and $\tfrac12$ for a tie, and let $\Delta$ be the final margin in points. UCLA's rating moves in proportion to the surprise, weighted by how decisive the game was:
 
 $$
-R_{\text{UCLA}} \leftarrow R_{\text{UCLA}} + K\,(S - \hat p).
+R_{\text{UCLA}} \leftarrow R_{\text{UCLA}} + K\, g(\Delta)\,(S - \hat p), \qquad g(\Delta) = \frac{\ln(|\Delta| + 1)}{\ln 11}.
 $$
 
-A win UCLA was given a 90% chance of earns only $0.1K$ points, while an upset loss at the same odds costs $0.9K$. The forecast for each game uses only the rating built from earlier games and the opponent's record before that game, so every number in the track record below was available before tip-off.
+A win UCLA was given a 90% chance of earns only $0.1K\,g(\Delta)$ points, while an upset loss at the same odds costs $0.9K\,g(\Delta)$. The weight is scaled so a 10-point game counts fully, $g(10) = 1$. A 1-point game counts for $g(1) = \ln 2/\ln 11 \approx 0.29$ and a 40-point rout for $g(40) = \ln 41/\ln 11 \approx 1.55$. The logarithm lets a blowout say more than a close game without letting a 50-point rout against a weak team swamp the rating. Without the weight (every game counting as $g = 1$) the in-sample log loss is $0.424$ instead of $0.418$. FiveThirtyEight's version, which also shrinks the weight when the favorite wins big, did slightly worse here ($0.420$). The forecast for each game uses only the rating built from earlier games and the opponent's record before that game, so every number in the track record below was available before tip-off.
 
 ## Step 6: between seasons
 
@@ -98,7 +98,7 @@ $$
 
 about 110,000 combinations, run as one vectorized pass over the games with NumPy. A gradient method would be faster, but Elo's sequential updates make the gradient awkward and the grid takes about a second. The app caches the result and refits only when the data changes.
 
-On the December 19, 2026 snapshot the fit is $K = 72$, $H = 90$, $c = 1.0$ and $\lambda = 1.0$ over $N = 205$ games. The home edge of 90 points is worth about 13 percentage points in an even game, since $1/(1 + 10^{-90/400}) \approx 0.63$. $\lambda$ sits at the top of its range, meaning the data prefer no pull toward 1500 at all. That makes sense for programs that are consistently above average, where regressing to 1500 throws away real information. Regressing toward each program's own long-run level would be the better design once there are more seasons to estimate it from. The prior weight $m$ was chosen outside the grid by comparing $m \in \{2, 4, 6, 8, 12, 16, 24\}$: the log loss is lowest at $m = 8$ ($0.4243$), though everything from 4 to 16 is within $0.002$.
+On the December 19, 2026 snapshot the fit is $K = 72$, $H = 90$, $c = 1.0$ and $\lambda = 1.0$ over $N = 205$ games, with log loss $0.418$. The home edge of 90 points is worth about 13 percentage points in an even game, since $1/(1 + 10^{-90/400}) \approx 0.63$. $\lambda$ sits at the top of its range, meaning the data prefer no pull toward 1500 at all. That makes sense for programs that are consistently above average, where regressing to 1500 throws away real information. Regressing toward each program's own long-run level would be the better design once there are more seasons to estimate it from. The prior weight $m$ was chosen outside the grid by comparing $m \in \{2, 4, 6, 8, 12, 16, 24\}$: the log loss was lowest at $m = 8$, though everything from 4 to 16 was within $0.002$ (tested before the margin weight of Step 5 was added).
 
 ## Step 8: scoring the forecasts
 
@@ -116,14 +116,14 @@ All scored games where ESPN also has a number, December 19, 2026 snapshot. That 
 
 | | Games | Called (ESPN) | Called (ours) | Brier (ESPN) | Brier (ours) |
 |---|---:|---:|---:|---:|---:|
-| Football | 37 | 25 | 20 | 0.202 | 0.258 |
-| Men's basketball | 81 | 64 | 61 | 0.147 | 0.174 |
-| Women's basketball | 86 | 82 | 80 | 0.045 | 0.058 |
-| All | 204 | 171 | 161 | 0.114 | 0.140 |
+| Football | 37 | 25 | 19 | 0.202 | 0.257 |
+| Men's basketball | 81 | 64 | 62 | 0.147 | 0.171 |
+| Women's basketball | 86 | 82 | 80 | 0.045 | 0.056 |
+| All | 204 | 171 | 161 | 0.114 | 0.138 |
 
-A fairer test tunes the parameters on 2024-25 alone ($K = 80$, $H = 70$, $c = 0.9$, $\lambda = 1.0$) and scores the 120 games of 2025-26 and 2026-27 that the tuning never saw. There ESPN called 100 to our 97, with a Brier score of $0.111$ against our $0.125$. By sport over those games: football $0.216$ against our $0.239$ (25 games), men's basketball $0.127$ against $0.154$ (47) and women's basketball $0.040$ against our $0.038$ (48).
+A fairer test tunes the parameters on 2024-25 alone ($K = 72$, $H = 70$, $c = 0.9$, $\lambda = 1.0$) and scores the 120 games of 2025-26 and 2026-27 that the tuning never saw. There ESPN called 100 to our 96, with a Brier score of $0.111$ against our $0.125$. By sport over those games: football $0.216$ against our $0.239$ (25 games), men's basketball $0.127$ against $0.153$ (47) and women's basketball $0.040$ against our $0.038$ (48).
 
-To judge whether the gap is real, take the per-game difference $d_i = (\hat p^{\,\text{ours}}_i - y_i)^2 - (\hat p^{\,\text{ESPN}}_i - y_i)^2$. Its mean is the difference in Brier scores, with standard error $s_d/\sqrt{N}$. In sample $\bar d = +0.026$ with standard error $0.009$ ($N = 204$), almost 3 standard errors, so ESPN is genuinely better. Out of sample $\bar d = +0.014$ with standard error $0.012$ ($N = 120$), the same direction but too few games to be sure.
+To judge whether the gap is real, take the per-game difference $d_i = (\hat p^{\,\text{ours}}_i - y_i)^2 - (\hat p^{\,\text{ESPN}}_i - y_i)^2$. Its mean is the difference in Brier scores, with standard error $s_d/\sqrt{N}$. In sample $\bar d = +0.024$ with standard error $0.009$ ($N = 204$), about 2.6 standard errors, so ESPN is genuinely better. Out of sample $\bar d = +0.013$ with standard error $0.012$ ($N = 120$), the same direction but too few games to be sure.
 
 That is the expected outcome. ESPN rates every team from every game it plays, with rosters and efficiency stats. Our model sees one team's schedule and a column of records. The earlier version, which used opponents' final records, looked level with ESPN (in sample $0.125$ against $0.114$, out of sample $0.107$ against $0.111$), and the whole difference came from knowing how the opponent's season turned out.
 
@@ -132,4 +132,4 @@ That is the expected outcome. ESPN rates every team from every game it plays, wi
 - **Early-season records say little.** An opponent's record entering week 1 is 0-0, so early forecasts rest on its record from last season. That helps only a little: against a prior at .500 with $m = 2$, it lowers the in-sample log loss from $0.429$ to $0.424$ and the out-of-sample Brier score from $0.126$ to $0.125$. Rosters turn over, so last season is only a rough guide.
 - **Records ignore schedule strength.** A 13-0 team that played weak opponents looks the same as a 13-0 team that played strong ones. In December 2026 the model gave UCLA women's basketball 68% against an unbeaten South Carolina (36-4 last season) while ESPN said 6%.
 - **ESPN's number for past games is whatever ESPN still serves.** The predictor endpoint returns a value for finished games, but its `lastModified` can fall after the game (for one September 2023 game it reads January 2024). It is presumably the pregame number, but that is not verified.
-- **No margin of victory and one $K$ for all sports.** A 30-point win moves the rating as much as a 1-point win. A separate step size per sport was tested by scaling $K$ for one sport at a time by $0.5$, $1.5$, $2$ and $3$ (refitting the rest each time). No variant moved the Brier score by more than $0.002$ in or out of sample, which is noise on about 200 games, and football, with the shortest season, slightly preferred a smaller step rather than a larger one. So one $K$ stays. Margin of victory remains untested.
+- **One $K$ for all sports.** A separate step size per sport was tested by scaling $K$ for one sport at a time by $0.5$, $1.5$, $2$ and $3$ (refitting the rest each time). No variant moved the Brier score by more than $0.002$ in or out of sample, which is noise on about 200 games, and football, with the shortest season, slightly preferred a smaller step rather than a larger one. So one $K$ stays. Margin of victory is now in the update (Step 5).

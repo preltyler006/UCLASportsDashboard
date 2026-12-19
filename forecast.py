@@ -94,7 +94,14 @@ def walk(df, k, h, c, carry):
         yield i, p, rating[sport]
         if r.result in ("W", "L", "T"):
             score = {"W": 1.0, "L": 0.0, "T": 0.5}[r.result]
-            rating[sport] = rating[sport] + k * (score - p)
+            rating[sport] = rating[sport] + k * margin_weight(r.ucla_score, r.opp_score) * (score - p)
+
+
+def margin_weight(ucla_score, opp_score):
+    """How much a result moves the rating, by margin: ln(|margin| + 1) / ln(11), so a 10-point game
+    counts as 1, a 1-point game as about 0.29 and a 40-point rout as about 1.55."""
+    margin = abs(int(ucla_score) - int(opp_score))
+    return float(np.log(margin + 1) / np.log(11))
 
 
 def grid_log_loss(df, mask, k, h, c, carry):
