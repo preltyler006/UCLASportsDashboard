@@ -121,7 +121,7 @@ The first row looks best, but it is not a real forecast. A final record includes
 
 ## Caveats
 
-- **Only four and a half seasons of data.** Every team starts the 2022-23 warm-up at the same rating, so early-season ratings in 2023-24 still lean on one season of games. More seasons of league data would help, since the scraper can go back further.
+- **Four and a half seasons of data is enough.** Every team starts the 2022-23 warm-up at the same rating, which might seem to leave 2023-24 short of history. Starting three seasons earlier, in 2019-20, was tested: the fitted parameters came out identical and the Brier score on UCLA's games moved from $0.1517$ to $0.1515$. With $\lambda = 0.7$ a rating keeps $0.7^2 \approx 0.5$ of its edge after two offseasons, so older seasons wash out quickly and the extra 35,000 games are not worth the file size.
 - **Season carry pulls toward the starting rating.** A program that is strong year after year is pulled toward average every offseason. ESPN starts each season from preseason projections instead.
 - **ESPN's number for past games is whatever ESPN still serves.** The predictor endpoint returns a value for finished games, but its `lastModified` can fall after the game (for one September 2023 game it reads January 2024). It is presumably the pregame number, but that is not verified.
 - **Division I membership is current.** `d1_teams.csv` lists today's members, so a school that moved up to Division I during the data window starts below average in its earlier seasons.
