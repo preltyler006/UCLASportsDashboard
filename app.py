@@ -3,6 +3,7 @@ UCLA sports dashboard.  Run:  pip install -r requirements.txt  &&  streamlit run
 Reads data/ucla_games.csv produced by scrapers/scrape_ucla.py.
 """
 from pathlib import Path
+from urllib.parse import quote
 
 import pandas as pd
 import streamlit as st
@@ -12,37 +13,131 @@ import theme
 SPORT_NAMES = {"football": "Football", "mbb": "Men's Basketball", "wbb": "Women's Basketball"}
 SPORT_ICONS = {"football": "football", "mbb": "basketball", "wbb": "basketball"}
 
+# UCLA's NCAA team championships, all sports. Update after each new title.
+# Source: UCLA Newsroom, Dec 7, 2026 (men's water polo title was the 128th).
+NCAA_TEAM_TITLES = 128
+
+SPORT_SHORT = {"football": "Football", "mbb": "Men's BB", "wbb": "Women's BB"}
+GAME_HOURS = {"football": 3.5, "mbb": 2, "wbb": 2}  # calendar event length
+LINKS = [("schedule", "All-sports schedule on uclabruins.com", "https://uclabruins.com/all-sports-schedule")]
+ESPN_LEAGUE = {"football": "college-football", "mbb": "mens-college-basketball", "wbb": "womens-college-basketball"}
+DATA = Path(__file__).parent / "data"
+UCLA_ID = "26"  # ESPN team id; its logo sits beside the opponent's on upcoming games in the strip
+TZ = "America/Los_Angeles"
+
 st.set_page_config(page_title="UCLA Bruins Dashboard", page_icon="🐻", layout="wide")
 st.markdown(theme.CSS, unsafe_allow_html=True)
 
-df = pd.read_csv(Path(__file__).parent / "data" / "ucla_games.csv", dtype=str).fillna("")
-df["date"] = pd.to_datetime(df["date"], utc=True).dt.tz_convert("America/Los_Angeles")
+df = pd.read_csv(DATA / "ucla_games.csv", dtype=str).fillna("")
+df["date"] = pd.to_datetime(df["date"], utc=True).dt.tz_convert(TZ)
+teams = pd.read_csv(DATA / "teams.csv", dtype=str).fillna("")
+ABBR = dict(zip(teams["team_id"], teams["abbreviation"]))
 
 seasons = sorted(df["season"].unique(), reverse=True)
+played_all = df[df["result"] != ""].sort_values("date")
+upcoming_all = df[df["result"] == ""].sort_values("date")
 
-with st.container(key="nav"):
-    logo_col, nav_col = st.columns([1, 4], vertical_alignment="center")
-    logo_col.markdown(theme.brand(), unsafe_allow_html=True)
-    with nav_col:
-        season = st.pills("Academic year", seasons, default=seasons[0], label_visibility="collapsed") or seasons[0]
-sdf = df[df["season"] == season]
-st.markdown(theme.hero(season, SPORT_NAMES.values()), unsafe_allow_html=True)
-
-
-def record(g):
-    w, l, t = [(g["result"] == r).sum() for r in ("W", "L", "T")]
-    left = (g["result"] == "").sum()
-    text = f"{w}-{l}" + (f"-{t}" if t else "")
-    return text, ("Season complete" if not left else f"{left} game{'s' if left != 1 else ''} to play")
-
-
-cards = "".join(theme.record_card(name, *record(sdf[sdf["sport"] == key]), icon=SPORT_ICONS[key])
-                for key, name in SPORT_NAMES.items())
-st.markdown(f'<div class="records">{cards}</div>', unsafe_allow_html=True)
 
 def logo(r):
     return theme.team_logo(r["opponent_id"], r["opponent"])
 
+
+def short_name(r):
+    """ESPN abbreviation (e.g. QUIN), or the school name without its mascot as a fallback."""
+    return ABBR.get(r["opponent_id"]) or r["opponent"].rsplit(" ", 1)[0]
+
+
+def espn_url(r):
+    """ESPN game page (box score, or preview before tip-off), from the event_id the scraper saves."""
+    return f'https://www.espn.com/{ESPN_LEAGUE[r["sport"]]}/game/_/gameId/{r["event_id"]}' if r["event_id"] else ""
+
+
+def prefix(r):
+    return {"Home": "vs", "Away": "at"}.get(r["site"], "vs")
+
+
+def updated_label():
+    """When the scraper last ran, from data/last_updated.txt (written by scrapers/scrape_ucla.py)."""
+    f = DATA / "last_updated.txt"
+    if not f.exists():
+        return ""
+    return pd.Timestamp(f.read_text().strip()).tz_convert(TZ).strftime("%b %-d")
+
+
+def ics_uri(games):
+    """All upcoming games as an iCalendar file, packed into a data: URI for a download link."""
+    stamp = pd.Timestamp.now(tz="UTC").strftime("%Y%m%dT%H%M%SZ")
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//UCLA Sports Dashboard//EN",
+             "CALSCALE:GREGORIAN", "X-WR-CALNAME:UCLA Bruins games"]
+    for _, r in games.iterrows():
+        start = r["date"].tz_convert("UTC")
+        end = start + pd.Timedelta(hours=GAME_HOURS[r["sport"]])
+        summary = f'UCLA {SPORT_NAMES[r["sport"]]} {prefix(r)} {r["opponent"]}'
+        lines += ["BEGIN:VEVENT",
+                  f'UID:{r["sport"]}-{start:%Y%m%dT%H%M}-{r["opponent_id"]}@ucla-sports-dashboard',
+                  f"DTSTAMP:{stamp}", f"DTSTART:{start:%Y%m%dT%H%M%SZ}", f"DTEND:{end:%Y%m%dT%H%M%SZ}",
+                  "SUMMARY:" + summary.replace(",", "\\,").replace(";", "\\;"),
+                  f'DESCRIPTION:{r["site"]} game', "END:VEVENT"]
+    lines.append("END:VCALENDAR")
+    return "data:text/calendar;charset=utf-8," + quote("\r\n".join(lines) + "\r\n")
+
+
+# Scores strip: each sport's latest result and next game, oldest to newest left to right.
+strip = []
+for key in SPORT_NAMES:
+    for frame, last in ((played_all, True), (upcoming_all, False)):
+        g = frame[frame["sport"] == key]
+        if g.empty:
+            continue
+        r = g.iloc[-1] if last else g.iloc[0]
+        title = f'{SPORT_NAMES[key]} {prefix(r)} {r["opponent"]}, {r["date"]:%a %b %-d} (open on ESPN)'
+        if last:
+            card = theme.ticker_card(SPORT_SHORT[key], "Final", logo(r), short_name(r), prefix(r),
+                                     result=r["result"], score=f'{r["ucla_score"]}-{r["opp_score"]}', title=title,
+                                     href=espn_url(r))
+        else:
+            card = theme.ticker_card(SPORT_SHORT[key], "Next", logo(r), short_name(r), prefix(r),
+                                     when=f'{r["date"]:%a %-I:%M %p}', title=title, href=espn_url(r),
+                                     ucla_logo=theme.team_logo(UCLA_ID, "UCLA"))
+        strip.append((r["date"], card))
+st.markdown(theme.ticker([c for _, c in sorted(strip, key=lambda x: x[0])], updated_label()),
+            unsafe_allow_html=True)
+
+next_label = ""
+if not upcoming_all.empty:
+    n = upcoming_all.iloc[0]
+    next_label = (f'{theme.escape(SPORT_SHORT[n["sport"]])} {prefix(n)} {theme.escape(short_name(n))}'
+                  f'<span class="t">{n["date"]:%a %-I:%M %p}</span>')
+
+with st.container(key="nav"):
+    logo_col, nav_col, tools_col = st.columns([1, 1.2, 3], vertical_alignment="center")
+    logo_col.markdown(theme.brand(), unsafe_allow_html=True)
+    with nav_col:
+        season = st.selectbox("Season", seasons, index=0, format_func=lambda s: f"{s} season",
+                              label_visibility="collapsed", key="season")
+    tools_col.markdown(theme.nav_tools(next_label, ics_uri(upcoming_all) if not upcoming_all.empty else "", LINKS,
+                                       share_url=st.context.url or ""),
+                       unsafe_allow_html=True)
+sdf = df[df["season"] == season]
+st.markdown(theme.hero(season, SPORT_NAMES.values(), titles=NCAA_TEAM_TITLES), unsafe_allow_html=True)
+
+
+def season_summary(g):
+    """Record, win pct, current streak, last five results and games played for one sport-season."""
+    done = g[g["result"] != ""].sort_values("date")["result"].tolist()
+    w, l, t = done.count("W"), done.count("L"), done.count("T")
+    record = f"{w}-{l}" + (f"-{t}" if t else "")
+    pct = f"{(w + t / 2) / len(done):.3f}".lstrip("0") if done else ""  # ties count half, as in win_pct()
+    streak = ""
+    if done:
+        n = len(done) - next((i for i, r in enumerate(reversed(done)) if r != done[-1]), len(done))
+        streak = f"{done[-1]}{len(done) - n}"
+    return dict(record=record, pct=pct, streak=streak, last5=done[-5:], played=len(done), total=len(g))
+
+
+cards = "".join(theme.record_card(name, icon=SPORT_ICONS[key], **season_summary(sdf[sdf["sport"] == key]))
+                for key, name in SPORT_NAMES.items())
+st.markdown(f'<div class="records">{cards}</div>', unsafe_allow_html=True)
 
 def results_html(played, label_all):
     """Played games, newest first, so postseason games lead and the regular season follows."""
@@ -59,7 +154,8 @@ def results_html(played, label_all):
         for _, r in p.iterrows():
             out.append(theme.game_row(
                 r["date"].strftime("%a"), r["date"].strftime("%b %-d"), r["site"], r["opponent"], "",
-                r["opp_record"], r["result"], f'{r["ucla_score"]}-{r["opp_score"]}', logo=logo(r)))
+                r["opp_record"], r["result"], f'{r["ucla_score"]}-{r["opp_score"]}', logo=logo(r),
+                href=espn_url(r)))
     return out
 
 
@@ -81,9 +177,10 @@ for tab, (key, name) in zip(tabs, SPORT_NAMES.items()):
             when = n["date"].strftime("%a, %b %-d · %-I:%M %p PT")
             days = (n["date"].normalize() - pd.Timestamp.now(tz="America/Los_Angeles").normalize()).days
             countdown = "Today" if days <= 0 else "Tomorrow" if days == 1 else f"In {days} days"
-            main.append(theme.next_game(when, n["site"], n["opponent"], n["opp_record"], countdown, logo=logo(n)))
+            main.append(theme.next_game(when, n["site"], n["opponent"], n["opp_record"], countdown, logo=logo(n),
+                                        href=espn_url(n)))
             later = [theme.upcoming_row(r["date"].strftime("%a"), r["date"].strftime("%b %-d"),
-                                        r["site"], r["opponent"], logo=logo(r))
+                                        r["site"], r["opponent"], logo=logo(r), href=espn_url(r))
                      for _, r in upcoming.iloc[1:].iterrows()]
             side = theme.upcoming_list(later) if later else ""
         main += results_html(played, label_all=not upcoming.empty)

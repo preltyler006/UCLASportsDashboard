@@ -9,7 +9,7 @@ Usage:
     python scrape_ucla.py                 # last 4 academic years
     python scrape_ucla.py 2024 2025 2026  # academic years starting in these years
 
-Writes data/ucla_games.csv. Standard library only.
+Writes data/ucla_games.csv and data/last_updated.txt. Standard library only.
 Run it from a home network (laptop or Raspberry Pi); some cloud hosts are blocked.
 """
 import csv
@@ -17,7 +17,7 @@ import json
 import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 UCLA_ID = "26"
@@ -92,6 +92,7 @@ def games_for(key, acad_start):
             rows.append({
                 "sport": key,
                 "season": season_label,
+                "event_id": ev["id"],  # ESPN game id, used to link to the game page
                 "date": ev["date"],
                 "type": "Postseason" if st == 3 else "Regular",
                 "opponent": op["team"]["displayName"],
@@ -128,12 +129,15 @@ def main():
         clean = list(ex.map(add_record, clean))
 
     out = Path(__file__).resolve().parent.parent / "data" / "ucla_games.csv"
-    fields = ["sport", "season", "date", "type", "opponent", "opponent_id", "site",
+    fields = ["sport", "season", "event_id", "date", "type", "opponent", "opponent_id", "site",
               "ucla_score", "opp_score", "result", "opp_record"]
     with out.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(clean)
+    # The dashboard shows this as "Updated <date>" in its scores strip.
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out.with_name("last_updated.txt").write_text(stamp + "\n")
     print(f"wrote {len(clean)} games to {out}")
 
 
