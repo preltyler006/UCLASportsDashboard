@@ -45,6 +45,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -60,7 +61,8 @@ from field_graphic import FIELD_H, FIELD_W, M, S, field_svg, slugify  # noqa: E4
 # Wikimedia throttles (HTTP 429) generic user agents hardest; its policy asks for a
 # contact URL or email here if you run large batches.
 UA = {"User-Agent": "field-graphic-generator/1.0 (Python urllib)"}
-PAUSE = 1.0  # seconds between photo downloads, to stay under Wikimedia's rate limit
+PAUSE = 2.0  # seconds between photo downloads, to stay under Wikimedia's rate limit
+TEAM_PAUSE = 10.0  # seconds between teams in a batch, for the same reason
 THUMB_WIDTH = 1920  # one of Wikimedia's standard thumbnail widths; others get rounded up or refused
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 ESPN_LOGO = "https://a.espncdn.com/i/teamlogos/ncaa/500/{id}.png"
@@ -86,11 +88,22 @@ def _strip_html(s: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
 
 
-def fetch(url: str, timeout: int = 30) -> tuple[bytes, str]:
-    """GET a URL, returning (body, content type)."""
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read(), r.headers.get_content_type()
+def fetch(url: str, timeout: int = 30, retries: int = 4) -> tuple[bytes, str]:
+    """GET a URL, returning (body, content type). On HTTP 429 (Wikimedia rate limiting) it waits and retries,
+    for as long as the Retry-After header asks or else 10, 20, 40 seconds."""
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, headers=UA)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read(), r.headers.get_content_type()
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == retries:
+                raise
+            wait = e.headers.get("Retry-After", "")
+            wait = int(wait) if wait.isdigit() else 10 * 2 ** attempt
+            print(f"    rate limited, waiting {wait}s")
+            time.sleep(wait)
+    raise AssertionError("unreachable")
 
 
 def search_commons(stadium: str, limit: int = 10) -> list[Photo]:
@@ -537,7 +550,9 @@ def main(argv=None) -> int:
         ap.error("no UCLA fields: tracing UCLA's end zone lettering would imitate UCLA marks")
 
     ok = 0
-    for j in jobs:
+    for n, j in enumerate(jobs):
+        if n:
+            time.sleep(TEAM_PAUSE)
         print(f"{j['team']}:")
         ok += run_team(j["team"], j.get("stadium"), j.get("photo"), j.get("espn_id"),
                        j.get("logo"), j.get("primary"), j.get("secondary"), out, j.get("flip", False))
