@@ -1,13 +1,11 @@
 """
 Top-down football field graphic for the UCLA Sports Dashboard.
 
-Standard library only. Not used by app.py yet. Usage in Streamlit:
-    from field_graphic import load_field
-    st.markdown(load_field("Michigan", primary="#00274C", secondary="#FFCB05"),
-                unsafe_allow_html=True)
-
-load_field() returns the photo-built field from assets/fields/<slug>.svg when
-tools/field_from_photo.py has made one, otherwise a plain field from field_svg().
+Standard library only. app.py calls photo_field(team_id) for each football box
+score: it returns the photo-built field from assets/fields/<id>.svg and the photo
+credit from <id>.json when tools/field_from_photo.py has made one, else None (the
+box score then keeps its small CSS field). field_svg() draws a plain field and is
+what the generator builds on.
 
 Geometry follows NCAA field markings: 120 x 53 1/3 yd, college hashes
 60 ft from each sideline, numbers 2 yd tall with their tops 9 yd from the
@@ -17,7 +15,9 @@ sideline, direction arrows pointing to the nearer goal line.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+from functools import lru_cache
 from html import escape
 from pathlib import Path
 
@@ -209,13 +209,18 @@ def slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
-def load_field(team_name: str, folder: Path = FIELDS_DIR, **fallback) -> str:
-    """Return the photo-built field for a team if tools/field_from_photo.py made one,
-    otherwise a generic field. Extra kwargs go to field_svg() for the fallback."""
-    p = Path(folder) / f"{slugify(team_name)}.svg"
-    if p.exists():
-        return p.read_text()
-    return field_svg(team_name, **fallback)
+@lru_cache(maxsize=None)
+def photo_field(team_id: str, folder: Path = FIELDS_DIR) -> tuple[str, str] | None:
+    """(svg markup, photo credit) for a team's photo-built field, or None if there is none.
+    Cached: each file is read once per server process. The credit is "Photo: author, license",
+    from the source block of <id>.json, or "" if the photo carries neither."""
+    p = Path(folder) / f"{team_id}.svg"
+    if not p.exists():
+        return None
+    meta = p.with_suffix(".json")
+    src = json.loads(meta.read_text()).get("source", {}) if meta.exists() else {}
+    who = ", ".join(x for x in (src.get("author"), src.get("license")) if x)
+    return p.read_text(), f"Photo: {who}" if who else ""
 
 
 if __name__ == "__main__":

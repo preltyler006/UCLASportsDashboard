@@ -14,11 +14,12 @@ What it does, per team:
   4. Rebuilds a clean top-down field with field_graphic.field_svg(), drops the
      traced end zones in, and places the team's transparent logo at midfield.
 
-Output (default folder <repo root>/assets/fields/, whatever the working directory):
-  <slug>.svg         the finished graphic
-  <slug>.json        colors, source photo, author and license (keep this: the
-                     licenses require crediting the photographer if you publish)
-  <slug>_debug.jpg   the straightened photo with the detected lines drawn on
+Output (default folder <repo root>/assets/fields/, whatever the working directory),
+named by ESPN team id so the dashboard can find it the way it finds assets/logos/<id>.png:
+  <id>.svg           the finished graphic, shown in that team's home football box scores
+  <id>.json          colors, source photo, author and license (keep this: the dashboard
+                     prints the credit in the corner of the field, as the licenses require)
+  <id>_debug.jpg     the straightened photo with the detected lines drawn on (not committed)
 
 Examples:
   python tools/field_from_photo.py --team "Michigan" --stadium "Michigan Stadium" --espn-id 130
@@ -27,9 +28,8 @@ Examples:
       teams.json = [{"team": "Michigan", "stadium": "Michigan Stadium", "espn_id": 130}, ...]
       (optional per entry: "photo", "logo", "primary", "secondary", "flip": true)
 
-Optional offline tool, not part of the app. Needs opencv-python and numpy, which
-are not in requirements.txt: pip install opencv-python numpy (in a separate venv
-if you like). Downloads use the standard library. Run it from a home network,
+Optional offline tool, not part of the app. Its extra dependency, OpenCV, is listed
+in tools/requirements.txt: pip install -r tools/requirements.txt. Downloads use the standard library. Run it from a home network,
 like the scrapers (ESPN blocks many cloud IPs).
 
 Brand rule: it refuses to build a UCLA field. Tracing UCLA's end zone lettering
@@ -464,7 +464,10 @@ def run_team(team: str, stadium: str | None, photo: str | None, espn_id: int | N
              logo: str | None, primary: str | None, secondary: str | None,
              out_dir: Path, flip: bool = False) -> bool:
     out_dir.mkdir(parents=True, exist_ok=True)
-    slug = slugify(team)
+    # the dashboard finds fields by ESPN team id, like assets/logos/<id>.png; without one, fall back to the name
+    slug = str(espn_id) if espn_id else slugify(team)
+    if not espn_id:
+        print("  ! no --espn-id: the file is named by team, and the dashboard will not pick it up")
     logo_src = logo or (ESPN_LOGO.format(id=espn_id) if espn_id else None)
     try:
         logo_uri = logo_data_uri(logo_src)
@@ -530,7 +533,7 @@ def main(argv=None) -> int:
         "logo": a.logo, "primary": a.primary, "secondary": a.secondary, "flip": a.flip}]
     if not all(j.get("team") for j in jobs):
         ap.error("--team (or 'team' in every batch entry) is required")
-    if any(slugify(j["team"]).startswith("ucla") for j in jobs):
+    if any(slugify(j["team"]).startswith("ucla") or str(j.get("espn_id")) == "26" for j in jobs):
         ap.error("no UCLA fields: tracing UCLA's end zone lettering would imitate UCLA marks")
 
     ok = 0

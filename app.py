@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 import theme
+from field_graphic import photo_field
 
 SPORT_NAMES = {"football": "Football", "mbb": "Men's Basketball", "wbb": "Women's Basketball"}
 
@@ -133,12 +134,15 @@ def box_html(r):
     box = BOXES.get(r["event_id"])
     if not box:
         return ""
-    field = None
+    field = art = None
     if r["sport"] == "football":  # whose turf: UCLA's at home, the opponent's away, nobody's at a neutral site
         conf = theme.team_logo(f'conf_{box["home_group"]}', "Conference") if box.get("home_group") in CONF_LOGOS else ""
         field = {"Home": (theme.team_logo(UCLA_ID, "UCLA"), "UCLA home field", conf),
                  "Away": (logo(r), f"{short_name(r)} home field", conf)}.get(r["site"], ("", "Neutral site", ""))
-    return theme.box_score(box, short_name(r), halves=r["sport"] == "mbb", href=espn_url(r), field=field)
+        # a photo-built field of the host's stadium, if tools/field_from_photo.py made one (never UCLA's)
+        art = photo_field(r["opponent_id"]) if r["site"] == "Away" else None
+    return theme.box_score(box, short_name(r), halves=r["sport"] == "mbb", href=espn_url(r), field=field,
+                           photo_field=art)
 
 
 def results_html(played, label_all):
