@@ -53,14 +53,12 @@ def opponent_logit(df):
     return np.array(out)
 
 
-def run_elo(df, k, h, c, carry):
-    """Walk every game in date order. k, h, c, carry are arrays (one entry per parameter set) or scalars.
-    Returns pregame probabilities shaped (games, parameter sets) and UCLA's rating before each game."""
+def walk(df, k, h, c, carry):
+    """Walk every game in date order, yielding (row number, UCLA's pregame chance, UCLA's pregame rating).
+    k, h, c, carry are arrays (one entry per parameter set) or scalars, so each yield is one value per set."""
     k, h, c, carry = (np.atleast_1d(np.asarray(x, dtype=float)) for x in (k, h, c, carry))
     n = np.broadcast(k, h, c, carry).shape
     rating, season_of = {}, {}
-    probs = np.empty((len(df),) + n)
-    before = np.empty((len(df),) + n)
     logit = df["opp_logit"].to_numpy()
     for i, r in enumerate(df.itertuples(index=False)):
         sport = r.sport
@@ -72,11 +70,22 @@ def run_elo(df, k, h, c, carry):
         opp = BASE + 400 * c * logit[i]
         diff = rating[sport] - opp + h * SITE_SIGN.get(r.site, 0)
         p = 1 / (1 + 10 ** (-diff / 400))
-        probs[i], before[i] = p, rating[sport]
+        yield i, p, rating[sport]
         if r.result in ("W", "L", "T"):
             score = {"W": 1.0, "L": 0.0, "T": 0.5}[r.result]
             rating[sport] = rating[sport] + k * (score - p)
-    return probs, before
+
+
+def grid_log_loss(df, mask, k, h, c, carry):
+    """Mean log loss over the games in mask, for every parameter set at once. Sums as it walks, so memory
+    stays at a few arrays the size of the grid however many games there are."""
+    total = 0.0
+    won = (df["result"] == "W").to_numpy()
+    for i, p, _ in walk(df, k, h, c, carry):
+        if mask[i]:
+            p = np.clip(p, 1e-6, 1 - 1e-6)
+            total = total - (np.log(p) if won[i] else np.log(1 - p))
+    return total / mask.sum()
 
 
 def scored_mask(df):
@@ -88,23 +97,28 @@ def scored_mask(df):
 
 def fit(games):
     """Fit K, H, c and the carry-over on all played games, then add our probability (percent) and UCLA's pregame rating
-    to every game. Returns (games with columns opp_logit, scored, our_prob, elo; dict of fitted parameters).
+    to every game. Returns (games with columns opp_logit, scored, warmup, our_prob, elo; dict of fitted
+    parameters, or None when there is no season past the warm-up to fit on, in which case our_prob is blank).
     scored is set here, on the full history, so scores() can be called on any slice of the result."""
     df = games.sort_values(["date", "event_id"], kind="stable").reset_index(drop=True).copy()
     df["opp_logit"] = opponent_logit(df)
-    grid = [g.ravel() for g in np.meshgrid(GRID_K, GRID_H, GRID_C, GRID_CARRY, indexing="ij")]
-    probs, _ = run_elo(df, *grid)
     mask = scored_mask(df)
     df["scored"] = mask
-    y = (df["result"] == "W").to_numpy()[mask, None]
-    p = np.clip(probs[mask], 1e-6, 1 - 1e-6)
-    loss = -(y * np.log(p) + (1 - y) * np.log(1 - p)).mean(axis=0)
+    first = df.groupby("sport")["season"].transform("min")
+    df["warmup"] = df["season"] == first
+    if not mask.any():
+        # one season only: nothing past the warm-up to fit on, so no forecast rather than one from arbitrary parameters
+        df["our_prob"], df["elo"] = "", ""
+        return df, None
+    grid = [g.ravel() for g in np.meshgrid(GRID_K, GRID_H, GRID_C, GRID_CARRY, indexing="ij")]
+    loss = grid_log_loss(df, mask, *grid)
     best = int(loss.argmin())
     params = {name: float(g[best]) for name, g in zip(("K", "H", "c", "carry"), grid)}
     params.update(log_loss=float(loss[best]), games=int(mask.sum()))
-    p_best, elo = run_elo(df, params["K"], params["H"], params["c"], params["carry"])
-    df["our_prob"] = 100 * p_best[:, 0]  # unrounded; the page formats it to one decimal
-    df["elo"] = elo[:, 0].round(0)
+    df["our_prob"], df["elo"] = 0.0, 0.0
+    for i, p, rating in walk(df, params["K"], params["H"], params["c"], params["carry"]):
+        df.loc[i, "our_prob"] = 100 * float(p[0])  # unrounded; the page formats it to one decimal
+        df.loc[i, "elo"] = round(float(rating[0]))
     return df, params
 
 
@@ -121,8 +135,10 @@ def scores(df):
             continue
         y = (df.loc[m, "result"] == "W").astype(float)
         q = p[m].clip(1e-6, 1 - 1e-6)
+        # called: better than even odds on the eventual winner, so an exact 50% is never a correct call
+        called = ((q > 0.5) & (y == 1)) | ((q < 0.5) & (y == 0))
         out[name] = {"games": int(m.sum()),
-                     "right": int(((q > 0.5) == (y == 1)).sum()),
+                     "right": int(called.sum()),
                      "brier": float(((q - y) ** 2).mean()),
                      "log_loss": float(-(y * np.log(q) + (1 - y) * np.log(1 - q)).mean())}
     return out

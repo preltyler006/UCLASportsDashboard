@@ -31,7 +31,6 @@ st.set_page_config(page_title="UCLA Bruins Dashboard", page_icon="🐻", layout=
 st.markdown(theme.CSS, unsafe_allow_html=True)
 
 
-
 @st.cache_data
 def with_forecast(games):
     """Our Elo forecast for every game (see forecast.py). Cached, so the grid search reruns only when the data changes."""
@@ -148,7 +147,8 @@ def box_html(r):
         conf = theme.team_logo(f'conf_{box["home_group"]}', "Conference") if box.get("home_group") in CONF_LOGOS else ""
         field = {"Home": (theme.team_logo(UCLA_ID, "UCLA"), "UCLA home field", conf),
                  "Away": (logo(r), f"{short_name(r)} home field", conf)}.get(r["site"], ("", "Neutral site", ""))
-    pregame = ({"W": True, "L": False}.get(r["result"]), [("ESPN", r["win_prob"]), ("Our Elo", r["our_prob"])])
+    ours = "" if r["warmup"] else r["our_prob"]  # the first season only warms the rating up from 1500
+    pregame = ({"W": True, "L": False}.get(r["result"]), [("ESPN", r["win_prob"]), ("Our Elo", ours)])
     return theme.box_score(box, short_name(r), halves=r["sport"] == "mbb", href=espn_url(r), field=field,
                            pregame=pregame)
 
@@ -242,7 +242,7 @@ for tab, (key, name) in zip(tabs, SPORT_NAMES.items()):
                                         href=espn_url(n), win_prob=n["win_prob"], our_prob=n["our_prob"]))
             later = [theme.upcoming_row(r["date"].strftime("%a"), r["date"].strftime("%b %-d"),
                                         r["site"], r["opponent"], logo=logo(r), href=espn_url(r),
-                                        win_prob=r.get("win_prob", ""))
+                                        win_prob=r["win_prob"])
                      for _, r in upcoming.iloc[1:].iterrows()]
             side = theme.upcoming_list(later) if later else ""
         # How each forecast did on this season's games (the first season only warms the Elo rating up).

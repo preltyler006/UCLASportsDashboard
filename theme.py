@@ -366,10 +366,11 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 .box .st-head {{ display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; letter-spacing: .08em; padding-bottom: 6px; }}
 .box .st-head .u {{ color: var(--blue); }}
 .box .st-head .o {{ color: #9A9A9A; }}
-.box .pre {{ grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--muted); }}
+.box .pre {{ grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; font-size: 12px; color: var(--muted); }}
 .box .pre .k {{ font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }}
 .box .pre b {{ font-family: var(--display) !important; font-size: 15px; font-weight: 700; color: var(--navy); }}
-.box .pre .hit {{ color: var(--blue); }}
+/* favored the winner: a gold underline, so a correctly low UCLA number doesn't read as good news */
+.box .pre .hit {{ box-shadow: inset 0 -3px 0 var(--gold); }}
 /* shooting / third-down rings: a conic gradient filled to --p percent, hollowed out in the middle */
 .box .rings {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; padding: 10px 0 14px; border-top: 1px solid var(--line); }}
 .box .rp {{ text-align: center; }}
@@ -495,7 +496,7 @@ a.tk:focus-visible {{ outline: 2px solid var(--blue); outline-offset: -2px; }}
 a.news, a.news:hover {{ color: var(--navy) !important; text-decoration: none !important; }}
 a.news:focus-visible {{ outline: 2px dotted var(--blue); outline-offset: -2px; }}
 /* forecast check: how ESPN and our Elo model did on this season's games */
-.fc {{ width: 100%; border-collapse: collapse; border: 0 !important; font-variant-numeric: tabular-nums; }}
+.fc {{ width: 100%; border-collapse: collapse; border: 0 !important; margin: 0 !important; font-variant-numeric: tabular-nums; }}
 .fc tr, .fc th, .fc td {{ border: 0 !important; background: transparent !important; }}
 .fc th {{ font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); text-align: right; padding: 10px 12px 4px; }}
 .fc th:first-child, .fc td:first-child {{ text-align: left; }}
@@ -562,6 +563,7 @@ a.news:focus-visible {{ outline: 2px dotted var(--blue); outline-offset: -2px; }
   .game .when {{ display: none; }}
   .box {{ grid-template-columns: minmax(0, 1fr); padding: 14px 14px 12px; gap: 6px; }}
   .box .ld {{ grid-template-columns: 68px minmax(0, 1fr) minmax(0, 1fr); }}
+  .box .pre {{ padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }}
 }}
 @media (max-width: 1100px) {{ .nextpill {{ display: none; }} }}
 /* below ~1400px not every card fits: fade the right edge so the row reads as scrollable */
@@ -846,9 +848,10 @@ def box_score(box, opp_abbr, halves=False, href="", field=None, pregame=None):
     pre = ""
     if pregame and any(v not in ("", None) for _, v in pregame[1]):
         won, items = pregame
-        # a forecast "called it" when it gave the eventual winner better than even odds
+        # a forecast "called it" when it gave the eventual winner better than even odds (an exact 50% never does)
+        called = lambda v: (won is True and float(v) > 50) or (won is False and float(v) < 50)
         pre = '<div class="pre"><span class="k">Pregame win chance</span>' + "".join(
-            f'<span>{escape(name)} <b{' class="hit" title="Favored the winner"' if (float(v) > 50) == won else ""}>'
+            f'<span>{escape(name)} <b{' class="hit" title="Favored the winner"' if called(v) else ""}>'
             f'{float(v):.1f}%</b></span>'
             for name, v in items if v not in ("", None)) + "</div>"
     return f'<div class="box">{pre}<div>{left}</div><div>{right}</div>{link}</div>'
@@ -875,7 +878,7 @@ def forecast_check(rows, games):
                    f'<td class="{"best" if brier == best else ""}"><b>{brier:.3f}</b></td></tr>'
                    for name, right, brier in rows)
     return (f'<div class="up-head"><div class="section-label" style="margin:0">Forecast check</div>'
-            f'<div class="n">{games} game{"s" if games != 1 else ""}</div></div>'
+            f'<div class="n">This season</div></div>'
             f'<div class="up-list"><table class="fc"><tr><th>Model</th><th>Called</th><th>Brier</th></tr>{body}</table>'
             f'<div class="fc-note">Called: picked the winner. Brier: mean squared error of the win chance, '
             f'lower is better.</div></div>')
@@ -885,7 +888,7 @@ def next_game(when, site, opponent, opp_record, countdown, logo="", href="", win
     """Featured card for the next unplayed game. when is a preformatted date and time,
     countdown a short phrase such as 'In 3 days'. win_prob is ESPN's percentage for UCLA and
     our_prob our Elo model's, each shown when known."""
-    meters = win_meter(win_prob, "ESPN") + win_meter(our_prob, "Our Elo model", "Elo rating model (see FORECAST.md)", "ours")
+    meters = win_meter(win_prob, "ESPN") + win_meter(our_prob, "Our Elo", "Our Elo rating model (method in FORECAST.md)", "ours")
     meters = f'<div class="wps">{meters}</div>' if meters else ""
     cls, label = SITES.get(site, ("neutral", "Neutral"))
     rec = escape(opp_record) if opp_record else "—"
