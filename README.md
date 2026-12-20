@@ -18,6 +18,15 @@ Pass academic start years to scrape specific seasons: `python scrapers/scrape_uc
 
 Run the scrapers from a home network (laptop or Raspberry Pi); some cloud hosts are blocked by the data sources.
 
+Run the tests (offline: the scraper tests use canned ESPN JSON, and the page test runs Streamlit's `AppTest` on the committed data for every season):
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+GitHub Actions runs the same suite on every push (`.github/workflows/tests.yml`).
+
 ## Layout
 
 ```
@@ -29,6 +38,7 @@ tools/
   field_from_photo.py  offline generator: field SVG from a stadium aerial photo (needs OpenCV)
   teams.json        example batch file for field_from_photo.py
   requirements.txt  OpenCV and numpy, for the generator only
+tests/              pytest suite (forecast, scrapers, HTML helpers, AppTest smoke test)
 scrapers/
   scrape_ucla.py    UCLA schedules, scores and opponent records from ESPN
   scrape_logos.py   team reference table and opponent logos from ESPN

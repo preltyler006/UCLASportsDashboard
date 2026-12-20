@@ -249,18 +249,25 @@ def drawn_field(team_id: str, school: str, color: str, alt_color: str, logo_path
     return field_svg(school, primary=endzone, secondary=letters, logo_url=logo, endzone_text=school, logo_disc=True)
 
 
-@lru_cache(maxsize=None)
 def photo_field(team_id: str, folder: Path = FIELDS_DIR) -> tuple[str, str] | None:
     """(svg markup, photo credit) for a team's photo-built field, or None if there is none.
-    Cached: each file is read once per server process. The credit is "Photo: author, license",
-    from the source block of <id>.json, or "" if the photo carries neither."""
+    The credit is "Photo: author, license", from the source block of <id>.json, or "" if the photo
+    carries neither. Looks for the file every time, so a field generated while the server runs shows
+    up without a restart; reading it is cached per file version."""
     p = Path(folder) / f"{team_id}.svg"
     if not p.exists():
         return None
     meta = p.with_suffix(".json")
-    src = json.loads(meta.read_text()).get("source", {}) if meta.exists() else {}
+    return _read_photo_field(p, p.stat().st_mtime, meta.stat().st_mtime if meta.exists() else None)
+
+
+@lru_cache(maxsize=None)
+def _read_photo_field(svg: Path, svg_mtime: float, meta_mtime: float | None) -> tuple[str, str]:
+    """Read a field and its credit. The modification times are only cache keys, so an edited file is reread."""
+    meta = svg.with_suffix(".json")
+    src = json.loads(meta.read_text()).get("source", {}) if meta_mtime is not None else {}
     who = ", ".join(x for x in (src.get("author"), src.get("license")) if x)
-    return p.read_text(), f"Photo: {who}" if who else ""
+    return svg.read_text(), f"Photo: {who}" if who else ""
 
 
 if __name__ == "__main__":
