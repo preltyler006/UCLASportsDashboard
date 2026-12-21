@@ -201,6 +201,7 @@ team_id,name,abbreviation,logo_file,location,color,alt_color
 49,Dubuque Spartans,DBQ,49.png,Dubuque,000000,
 150,Duke Blue Devils,DUKE,150.png,Duke,00539b,ffffff
 2184,Duquesne Dukes,DUQ,2184.png,Duquesne,002D62,b90b2e
+2202,EASTERN OREGON,EOU,,Eastern Oregon,,
 151,East Carolina Pirates,ECU,151.png,East Carolina,582c83,ffc72c
 2191,East Central Tigers,ECNU,2191.png,East Central,000000,
 2188,East Stroudsburg Warriors,ESU,2188.png,East Stroudsburg,000000,
@@ -212,7 +213,6 @@ team_id,name,abbreviation,logo_file,location,color,alt_color
 2198,Eastern Kentucky Colonels,EKU,2198.png,Eastern Kentucky,660819,f0f0f0
 2199,Eastern Michigan Eagles,EMU,2199.png,Eastern Michigan,006938,ffffff
 2201,Eastern New Mexico Greyhounds,ENMU,2201.png,Eastern New Mexico,000000,
-2202,Eastern Oregon,EORE,,Eastern Oregon,,
 331,Eastern Washington Eagles,EWU,331.png,Eastern Washington,a10022,abb4bc
 2205,Edinboro Fighting Scots,EDBR,2205.png,Edinboro,000000,
 2206,Edward Waters Tigers,EDW,2206.png,Edward Waters,,
