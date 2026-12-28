@@ -1,5 +1,7 @@
 # UCLA Sports Dashboard (MVP)
 
+[![tests](https://github.com/preltyler006/UCLASportsDashboard/actions/workflows/tests.yml/badge.svg)](https://github.com/preltyler006/UCLASportsDashboard/actions/workflows/tests.yml)
+
 Records, schedules and opponent records for UCLA varsity football, men's basketball and women's basketball, viewable by academic-year season (e.g. 2026-27 = fall 2026 football + 2026-27 basketball).
 
 ## Run it
