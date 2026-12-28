@@ -102,3 +102,11 @@ def test_parse_teams_reads_names_and_colors():
     assert michigan == {"team_id": "130", "name": "Michigan Wolverines", "abbreviation": "MICH",
                         "location": "Michigan", "color": "00274c", "alt_color": "ffcb05"}
     assert other["team_id"] == "9999" and other["name"] == "Somewhere" and other["color"] == ""
+
+
+def test_scraping_some_seasons_keeps_the_others(tmp_path):
+    saved = tmp_path / "league_games.csv"
+    saved.write_text("sport,season,event_id\nmbb,2024-25,1\nmbb,2025-26,2\nfootball,2026-27,3\n")
+    kept = scrape_league.keep_other_seasons(saved, [2026])
+    assert [r["event_id"] for r in kept] == ["1", "2"]
+    assert scrape_league.keep_other_seasons(tmp_path / "missing.csv", [2026]) == []

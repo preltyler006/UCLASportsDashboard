@@ -20,6 +20,8 @@ Pass academic start years to scrape specific seasons: `python scrapers/scrape_uc
 
 Run the scrapers from a home network (laptop or Raspberry Pi); some cloud hosts are blocked by the data sources.
 
+`tools/daily_refresh.sh` runs every scraper (the league one for the current season only), runs the tests and pushes the data to `main` when it changed. `tools/com.uclasportsdashboard.refresh.plist` schedules it daily on macOS; the script's header has the crontab line for Linux.
+
 Run the tests (offline: the scraper tests use canned ESPN JSON, and the page test runs Streamlit's `AppTest` on the committed data for every season):
 
 ```bash

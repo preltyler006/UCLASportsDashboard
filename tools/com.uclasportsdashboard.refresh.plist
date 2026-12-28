@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Runs tools/daily_refresh.sh every day at 9:00. If the Mac is asleep then, it runs once on wake.
+  Install: copy to ~/Library/LaunchAgents/ with REPO replaced by the repo's absolute path, then
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.uclasportsdashboard.refresh.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.uclasportsdashboard.refresh</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>REPO/tools/daily_refresh.sh</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>9</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/tmp/ucla-dashboard-refresh.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/ucla-dashboard-refresh.log</string>
+</dict>
+</plist>

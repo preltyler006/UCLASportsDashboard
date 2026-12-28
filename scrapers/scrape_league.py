@@ -4,7 +4,7 @@ public scoreboard, one request per date, so the forecast can rate every team the
 
 Usage:
     python scrapers/scrape_league.py                 # academic years starting 2022 through this year
-    python scrapers/scrape_league.py 2025 2026       # just these academic years
+    python scrapers/scrape_league.py 2025 2026       # refetch just these academic years, keep the rest
 
 Writes data/league_games.csv (one row per game: sport, season, event_id, date, home_id, away_id, neutral,
 home_score, away_score) and data/d1_teams.csv (sport, team_id: current Division I members, which start
@@ -93,6 +93,15 @@ def d1_teams():
     return sorted(out)
 
 
+def keep_other_seasons(path, years):
+    """Saved rows from seasons not being refetched, so scraping one season doesn't drop the others."""
+    if not path.exists():
+        return []
+    refetched = {f"{y}-{str(y + 1)[2:]}" for y in years}
+    with path.open(newline="") as f:
+        return [r for r in csv.DictReader(f) if r["season"] not in refetched]
+
+
 def main():
     this_year = date.today().year
     years = [int(a) for a in sys.argv[1:]] or list(range(2022, this_year + 1))
@@ -100,13 +109,14 @@ def main():
     print(f"fetching {len(jobs)} sport-dates")
     with ThreadPoolExecutor(max_workers=8) as ex:
         rows = [r for chunk in ex.map(lambda a: games_on(*a), jobs) for r in chunk]
+    out = ROOT / "data" / "league_games.csv"
+    rows = keep_other_seasons(out, years) + rows
     # FBS and FCS scoreboards both list FBS-FCS games, so keep each event once
     seen, clean = set(), []
     for r in sorted(rows, key=lambda r: (r["date"], r["event_id"])):
         if r["event_id"] not in seen:
             seen.add(r["event_id"])
             clean.append(r)
-    out = ROOT / "data" / "league_games.csv"
     with out.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(clean[0]))
         w.writeheader()
