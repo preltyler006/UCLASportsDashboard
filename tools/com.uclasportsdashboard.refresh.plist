@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Runs tools/daily_refresh.sh every day at 9:00. If the Mac is asleep then, it runs once on wake.
-  Install: copy to ~/Library/LaunchAgents/ with REPO replaced by the repo's absolute path, then
+  Runs tools/daily_refresh.sh every day at 9:00. If the Mac is asleep then, it runs once on wake
+  (with the lid open; a closed lid on battery sleeps regardless).
+  Install: copy to ~/Library/LaunchAgents/ with REPO replaced by the absolute path of a clone outside
+  ~/Desktop, ~/Documents and ~/Downloads (macOS blocks background jobs from those folders), then
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.uclasportsdashboard.refresh.plist
 -->
 <plist version="1.0">
@@ -10,10 +12,17 @@
     <key>Label</key>
     <string>com.uclasportsdashboard.refresh</string>
     <key>ProgramArguments</key>
+    <!-- caffeinate keeps the Mac awake while the job runs: a sleep mid-run stalls the scrapers and
+         trips the tests' wall-clock timeout -->
     <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-i</string>
         <string>/bin/bash</string>
         <string>REPO/tools/daily_refresh.sh</string>
     </array>
+    <!-- launchd throttles jobs by default; the tests' forecast fit then times out -->
+    <key>ProcessType</key>
+    <string>Interactive</string>
     <key>StartCalendarInterval</key>
     <dict>
         <key>Hour</key>
