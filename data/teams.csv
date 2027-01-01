@@ -130,7 +130,6 @@ team_id,name,abbreviation,logo_file,location,color,alt_color
 2120,Central Washington Wildcats,CWAU,2120.png,Central Washington,000000,
 2121,Centre Colonels,CCO,2121.png,Centre,000000,
 2123,Chadron State Eagles,CHAD,2123.png,Chadron State,000000,
-2124,Chaminade Silverswords,,2124.png,,,
 411,Chapman Panthers,CHAP,411.png,Chapman,ab1d38,000000
 2128,Charleston (WV) Golden Eagles,UCWV,2128.png,Charleston (WV),000000,
 232,Charleston Cougars,COFC,232.png,Charleston,7a2531,9e8959
@@ -609,7 +608,7 @@ team_id,name,abbreviation,logo_file,location,color,alt_color
 129,Saginaw Valley State Cardinals,SVSU,129.png,Saginaw Valley State,000000,
 2830,Saint Anselm Hawks,SANS,2830.png,Saint Anselm,000000,
 2831,Saint Francis (IN) Cougars,SFIN,,Saint Francis (IN),000000,
-2598,Saint Francis Red Flash,SFPA,2598.png,Saint Francis,a20012,
+2598,Saint Francis Red Wolves,SFPA,2598.png,Saint Francis,a20012,
 2600,Saint John's (MN) Johnnies,STJM,2600.png,Saint John's (MN),ce153e,7baed5
 2603,Saint Joseph's Hawks,JOES,2603.png,Saint Joseph's,9e1b32,6c6f70
 139,Saint Louis Billikens,SLU,139.png,Saint Louis,00539C,ebebeb
